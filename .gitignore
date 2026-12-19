@@ -2,6 +2,11 @@
 data/*
 !data/.gitkeep
 
+# Internal working notes stay local; only the public docs page is tracked
+docs/*
+!docs/live-agents.md
+QA-REPORT*.md
+
 # Environment files
 .env
 .env.*

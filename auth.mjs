@@ -502,12 +502,56 @@ export function createAuth(options = {}) {
     return { deviceId, devices };
   }
 
+  // First-run PIN creation. Only works while no PIN is configured; changes
+  // after setup go through changePin() with the current PIN.
+  function setupPin({ pin, req, userAgent } = {}) {
+    const nowMs = now();
+    if (!isValidPin(pin)) {
+      throw new AuthError('PIN must be 4 to 8 digits', { status: 400, code: 'invalid_pin_format' });
+    }
+    const { config, corrupt } = loadInternal();
+    if (corrupt) {
+      throw new AuthError('Auth config is unreadable', { status: 500, code: 'config_invalid' });
+    }
+    if (config?.pin) {
+      throw new AuthError('Harbor is already set up. Unlock Harbor to change its settings.', {
+        status: 409,
+        code: 'already_configured',
+      });
+    }
+    const next = config || emptyAuthConfig();
+    const cookies = req ? parseCookies(req) : {};
+    const setCookies = [];
+    let deviceId = isValidDeviceId(cookies[DEVICE_COOKIE]) ? cookies[DEVICE_COOKIE] : null;
+    if (!deviceId) {
+      deviceId = randomUUID();
+      setCookies.push(deviceCookie(deviceId));
+    }
+    const agent = userAgentFrom(req, userAgent);
+    next.pin = hashPin(pin, { scrypt: scryptOptions, now: nowMs });
+    next.sessions = [];
+    ensureDevice(next, deviceId, agent, nowMs);
+    const token = randomBytes(32).toString('base64url');
+    next.sessions.push({
+      tokenHash: sha256Hex(token),
+      deviceId,
+      createdAt: toIso(nowMs),
+      lastSeenAt: toIso(nowMs),
+      expiresAt: toIso(nowMs + sessionTtlMs),
+      userAgent: truncate(agent),
+    });
+    saveAuthConfig(dataDir, next);
+    setCookies.push(sessionCookie(token));
+    return { ok: true, authenticated: true, deviceId, setCookies };
+  }
+
   return Object.freeze({
     status,
     login,
     authenticate,
     logout,
     changePin,
+    setupPin,
     securityInfo,
     dataDir,
     configPath,

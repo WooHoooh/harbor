@@ -29,15 +29,7 @@ import {
   storeChatAttachment,
 } from './conversations.mjs';
 import { getSpawnStatus, spawnAgents } from './spawn.mjs';
-import {
-  AuthError,
-  createAuth,
-  emptyAuthConfig,
-  hashPin,
-  isValidPin,
-  loadAuthConfig,
-  saveAuthConfig,
-} from './auth.mjs';
+import { AuthError, createAuth } from './auth.mjs';
 import { deepaiThreadsPath, freebuffAgentsPath } from './paths.mjs';
 import { getWindowsStartupStatus, setWindowsStartup, windowsStartupSupported } from './setup.mjs';
 import { createArtworkResolver } from './media-art.mjs';
@@ -1634,36 +1626,14 @@ async function handleApi(request, response, url) {
       }
       const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
       const confirmPin = typeof body.confirmPin === 'string' ? body.confirmPin.trim() : pin;
-      if (!isValidPin(pin)) throw new HttpError(400, 'PIN must be 4 to 8 digits.');
       if (confirmPin !== pin) throw new HttpError(400, 'The PINs do not match.');
-      const current = AUTH.status(request);
-      let config;
-      try {
-        config = loadAuthConfig(DATA_DIR) || emptyAuthConfig();
-      } catch {
-        throw new HttpError(500, 'Harbor auth settings could not be read. Check data/auth.json.');
-      }
-      if (config.pin && !current.authenticated) {
-        throw new HttpError(409, 'Harbor is already set up. Unlock Harbor to change its settings.');
-      }
-      const firstSetup = !config.pin;
-      config.pin = hashPin(pin);
-      // Sign out every old session; the login below issues a fresh cookie.
-      config.sessions = [];
-      saveAuthConfig(DATA_DIR, config);
-      let login = null;
-      try {
-        login = AUTH.login({
-          pin,
-          deviceId: current.deviceId,
-          req: request,
-          ip: rateLimitClientIp(request),
-          userAgent: request.headers['user-agent'],
-        });
-      } catch (error) {
-        if (error instanceof AuthError) throw error;
-        throw new HttpError(500, 'The PIN was saved, but this browser could not be signed in.');
-      }
+      // First run only: AUTH.setupPin refuses once a PIN exists. Later PIN
+      // changes go through /api/auth/change-pin with the current PIN.
+      const setup = AUTH.setupPin({
+        pin,
+        req: request,
+        userAgent: request.headers['user-agent'],
+      });
       let startup = { requested: Boolean(body.startWithWindows), supported: windowsStartupSupported(), enabled: false, message: '', error: '' };
       if (body.startWithWindows) {
         const result = await setWindowsStartup(true);
@@ -1682,16 +1652,12 @@ async function handleApi(request, response, url) {
         } catch { /* Leave startup reported as off. */ }
       }
       invalidateStateCache();
-      const cookies = [
-        ...(current.setCookies || []),
-        ...((login && login.setCookies) || []),
-      ];
+      const cookies = setup.setCookies || [];
       sendJson(response, 200, {
         ok: true,
         configured: true,
         authenticated: true,
-        firstSetup,
-        deviceId: current.deviceId,
+        deviceId: setup.deviceId,
         startup,
         ...identity(),
       }, cookies.length ? { 'Set-Cookie': cookies } : {});
@@ -2160,9 +2126,14 @@ async function serveStatic(request, response, pathname) {
     return;
   }
 
-  let relativePath = decoded === '/' || decoded === '/setup' || decoded === '/setup/'
-    ? (decoded === '/' ? 'index.html' : 'setup.html')
-    : decoded.replace(/^\/+/, '');
+  // Keep relative asset URLs working: /setup/ redirects to /setup.
+  if (decoded === '/setup/') {
+    response.writeHead(302, { Location: '/setup', 'Cache-Control': 'no-store' });
+    response.end();
+    return;
+  }
+
+  let relativePath = decoded === '/' ? 'index.html' : decoded === '/setup' ? 'setup.html' : decoded.replace(/^\/+/, '');
   if (!relativePath) relativePath = 'index.html';
 
   const candidate = path.resolve(PUBLIC_DIR, relativePath);

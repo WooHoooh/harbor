@@ -137,7 +137,7 @@ test('application code has no hardcoded personal user paths and uses per-user de
   files.push(path.join(ROOT, 'docs', 'analyst', 'deepai-model-provenance.mjs'));
   for (const file of files) {
     const source = readFileSync(file, 'utf8');
-    assert.doesNotMatch(source, /Users[\\/]flsyz/i, `${path.relative(ROOT, file)} must not hardcode a personal user path`);
+    assert.doesNotMatch(source, /(?:[A-Za-z]:)?[\\/]{1,2}Users[\\/]{1,2}(?!Public\b)[A-Za-z0-9._-]+/i, `${path.relative(ROOT, file)} must not hardcode a personal user path`);
   }
   const pathsModule = await import(`../paths.mjs?t=${Date.now()}`);
   assert.equal(pathsModule.homePath('.codex'), path.join(homedir(), '.codex'));
@@ -176,7 +176,8 @@ test('browser setup creates a PIN, signs in, and protects repeat setup', async (
   assert.match(page.body, /Start Harbor when I sign in to Windows/);
   assert.match(page.body, /setup\.js/);
   const slashPage = await http(port, '/setup/');
-  assert.equal(slashPage.status, 200);
+  assert.equal(slashPage.status, 302);
+  assert.equal(slashPage.headers.location, '/setup');
   const script = await http(port, '/setup.js');
   assert.equal(script.status, 200);
 
@@ -275,8 +276,8 @@ test('browser setup creates a PIN, signs in, and protects repeat setup', async (
   assert.equal(configuredPage.status, 200);
 });
 
-test('authenticated setup can replace an existing PIN and signs out old sessions', async (t) => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'harbor-setup-change-'));
+test('setup refuses PIN replacement even with an unlocked session', async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'harbor-setup-lock-')) ;
   const port = await freePort();
   let server = null;
   t.after(async () => {
@@ -290,34 +291,31 @@ test('authenticated setup can replace an existing PIN and signs out old sessions
     body: { pin: '1234', confirmPin: '1234', startWithWindows: false },
   });
   assert.equal(first.status, 200, first.body);
-  const firstJar = new Map();
-  mergeCookies(firstJar, first.setCookies);
-  assert.ok(firstJar.has('harbor_session') && firstJar.has('harbor_device'));
-  const oldJar = new Map(firstJar);
+  const jar = new Map();
+  mergeCookies(jar, first.setCookies);
+  assert.ok(jar.has('harbor_session') && jar.has('harbor_device'));
+  const authPath = path.join(dataDir, 'auth.json');
+  const hashBefore = JSON.parse(readFileSync(authPath, 'utf8')).pin.hash;
 
-  const change = await http(port, '/api/setup', {
+  const replay = await http(port, '/api/setup', {
     method: 'POST',
     body: { pin: '5678', confirmPin: '5678', startWithWindows: false },
-    headers: { Cookie: cookieJarHeader(firstJar) },
+    headers: { Cookie: cookieJarHeader(jar) },
   });
-  assert.equal(change.status, 200, change.body);
-  assert.equal(change.json.firstSetup, false);
-  mergeCookies(firstJar, change.setCookies);
+  assert.equal(replay.status, 409, replay.body);
+  assert.equal(JSON.parse(readFileSync(authPath, 'utf8')).pin.hash, hashBefore, 'PIN hash must not change');
 
-  const oldSessionCheck = await http(port, '/api/auth/status', { headers: { Cookie: cookieJarHeader(oldJar) } });
-  assert.equal(oldSessionCheck.json.authenticated, false, 'old session must be signed out after PIN change');
-
-  const newSessionCheck = await http(port, '/api/auth/status', { headers: { Cookie: cookieJarHeader(firstJar) } });
-  assert.equal(newSessionCheck.json.authenticated, true, 'new session from setup must work');
+  const sessionCheck = await http(port, '/api/auth/status', { headers: { Cookie: cookieJarHeader(jar) } });
+  assert.equal(sessionCheck.json.authenticated, true, 'unlocked session must stay valid');
 
   const oldPin = await http(port, '/api/auth/login', {
     method: 'POST',
     body: { pin: '1234', deviceId: first.json.deviceId },
   });
-  assert.equal(oldPin.status, 401);
+  assert.equal(oldPin.status, 200, oldPin.body);
   const newPin = await http(port, '/api/auth/login', {
     method: 'POST',
     body: { pin: '5678', deviceId: first.json.deviceId },
   });
-  assert.equal(newPin.status, 200, newPin.body);
+  assert.equal(newPin.status, 401);
 });

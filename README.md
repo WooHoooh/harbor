@@ -148,10 +148,11 @@ forwarded requests). On a new installation:
    opens the dashboard.
 
 When Harbor is already set up, `/setup` shows a Windows startup switch for an
-unlocked browser, or a link to the lock screen otherwise. An unlocked browser
-can also set a new PIN from `/setup`. Changing the PIN signs out every other
-session. If you forget the PIN, run `node scripts/set-pin.mjs --reset` from
-this folder and run setup again.
+unlocked browser, or a link to the lock screen otherwise. Browser setup only
+creates the first PIN; it cannot replace an existing PIN. Change the PIN from
+Settings in the unlocked app (this signs out every other session). If you
+forget the PIN, run `node scripts/set-pin.mjs --reset` from this folder and run
+setup again.
 
 ### Start with Windows (optional)
 
