@@ -44,9 +44,7 @@ answers, Harbor prints an error with the port, the addresses that answered, and
 how to fix it, then exits with code 1. Harbor never stops processes on its own.
 A refused connection is the only answer it reads as free. A probe that times out
 or errors is reported at startup but does not prove the port is taken; the bind
-itself still decides and reports `EADDRINUSE` or exits non-zero. Set
-`HARBOR_SKIP_PORT_CHECK=1` to skip only the probe; the bind and its
-`EADDRINUSE` handling stay on. Normal runs always check.
+itself still decides and reports `EADDRINUSE` or exits non-zero.
 
 To restart on Windows without hunting for windows by hand, run `restart-lan.cmd`
 (wrapper for `scripts/restart-harbor.ps1`). It stops only `node` processes
@@ -382,9 +380,9 @@ Test connection asks the server to check the provider. Claude, Codex and
 OpenCode call that provider's `/v1/models` endpoint, using the saved base URL or
 the provider default. DeepAI and Freebuff checks stay local. Custom providers
 call `/models` for OpenAI SDK or `/v1/models` for Anthropic SDK, without a key
-when none is saved. Those connection checks, the update check (and the npm install of the
-Freebuff MCP bridge during an update), and the Freebuff usage lookup are the
-only outbound requests Harbor makes.
+when none is saved. Those connection checks, the update check (and the npm
+install of the Freebuff MCP bridge during an update), and the Freebuff usage
+lookup are the only outbound requests Harbor makes.
 
 The update button checks `prsevend/harbor` on GitHub and copies the newer
 release over the install while skipping `data/`, `.git/`, `node_modules/`, and

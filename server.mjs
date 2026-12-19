@@ -2428,7 +2428,6 @@ server.on('error', (error) => {
 
 
 
-const SKIP_PORT_CHECK = /^(1|true|yes)$/i.test(String(process.env.HARBOR_SKIP_PORT_CHECK || '').trim());
 let unknownPortLimits = '';
 
 async function start() {
@@ -2436,7 +2435,7 @@ async function start() {
     console.error(`Harbor cannot start in LAN mode: HARBOR_HOST must be 0.0.0.0 or :: (it is ${formatHostForUrl(HOST)}). Double-click harbor-lan.bat or use start-lan.cmd.`);
     process.exit(1);
   }
-  if (!SKIP_PORT_CHECK && Number.isInteger(PORT) && PORT > 0) {
+  if (Number.isInteger(PORT) && PORT > 0) {
     const { results } = await findPortOccupants(PORT, HOST);
     const answered = results.filter((result) => result.reachable);
     if (answered.length) {

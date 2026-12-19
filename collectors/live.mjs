@@ -17,15 +17,7 @@ const PS_TIMEOUT_MS = 4000;
 const MAX_COMMAND_CHARS = 200;
 const MAX_STATE_BYTES = 4 * 1024 * 1024;
 
-function envValue(primary, legacy) {
-  const value = process.env[primary];
-  if (typeof value === 'string' && value.trim()) return value.trim();
-  const fallback = legacy ? process.env[legacy] : '';
-  return typeof fallback === 'string' && fallback.trim() ? fallback.trim() : '';
-}
-
-const stateDir = () => envValue('HARBOR_LIVE_STATE_DIR')
-  || path.join(homedir(), '.agents', 'skills', 'xqc-swarm', '.state');
+const stateDir = () => path.join(homedir(), '.agents', 'skills', 'xqc-swarm', '.state');
 const deepAIThreadsFile = () => path.join(stateDir(), 'deepai-threads.json');
 const freebuffAgentsFile = () => path.join(stateDir(), 'freebuff-agents.json');
 
@@ -79,33 +71,21 @@ function runPowershellQuery() {
 
 async function scanProcesses(out) {
   let stdout;
-  const fixture = envValue('HARBOR_LIVE_PROCJSON');
-  if (fixture) {
-    try {
-      stdout = readFileSync(fixture, 'utf8');
-    } catch (err) {
-      out.errors.push(`fixture read failed: ${msg(err)}`);
-      return;
-    }
-  } else {
-    if (process.platform !== 'win32') {
-      out.notes.push('process scan is Windows-only; reporting state-file agents only');
-      return;
-    }
-    const res = await runPowershellQuery();
-    if (res.error) {
-
-
-      if (typeof res.error.code === 'number') {
-        const stderr = String(res.stderr || '').trim().slice(0, 200);
-        out.errors.push(`powershell exited ${res.error.code}${stderr ? `: ${stderr}` : ''}`);
-      } else {
-        out.errors.push(`powershell query error: ${msg(res.error)}`);
-        return;
-      }
-    }
-    stdout = res.stdout;
+  if (process.platform !== 'win32') {
+    out.notes.push('process scan is Windows-only; reporting state-file agents only');
+    return;
   }
+  const res = await runPowershellQuery();
+  if (res.error) {
+    if (typeof res.error.code === 'number') {
+      const stderr = String(res.stderr || '').trim().slice(0, 200);
+      out.errors.push(`powershell exited ${res.error.code}${stderr ? `: ${stderr}` : ''}`);
+    } else {
+      out.errors.push(`powershell query error: ${msg(res.error)}`);
+      return;
+    }
+  }
+  stdout = res.stdout;
 
   const rows = parseProcessJson(stdout, out);
   if (rows.length === 0) out.notes.push('no agent-like processes matched');
