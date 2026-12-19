@@ -1109,8 +1109,8 @@ async function serverChecks() {
     && /freebuff-account-stats/.test(appSource),
     'provider.accountUsage -> buildFreebuffAccountBlock()');
   const swRes = await request('GET', '/sw.js');
-  record('server: service worker cache bumped to v17',
-    swRes.status === 200 && /harbor-shell-v17/.test(swRes.text) && !/harbor-shell-v16/.test(swRes.text) && !/harbor-shell-v15/.test(swRes.text) && !/harbor-shell-v14/.test(swRes.text) && !/harbor-shell-v13/.test(swRes.text) && !/harbor-shell-v12/.test(swRes.text) && !/harbor-shell-v11/.test(swRes.text) && !/harbor-shell-v10/.test(swRes.text) && !/harbor-shell-v7/.test(swRes.text) && !/harbor-shell-v6/.test(swRes.text),
+  record('server: service worker cache bumped to v25',
+    swRes.status === 200 && /harbor-shell-v25/.test(swRes.text) && !/harbor-shell-v24/.test(swRes.text) && !/harbor-shell-v17/.test(swRes.text),
     `status=${swRes.status} cache=${(swRes.text.match(/harbor-shell-v\d+/) || ['missing'])[0]}`);
   const upgradeRes = await request('GET', '/upgrade.css');
   record('server: upgrade.css styles the Freebuff account block',
