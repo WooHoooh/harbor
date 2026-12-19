@@ -1,6 +1,6 @@
-/* Harbor custom select
-   Progressive enhancement for native <select> elements.
-   The native select stays in the DOM and remains the source of truth. */
+
+
+
 (function () {
   "use strict";
 
@@ -219,7 +219,8 @@
     }
 
     var info = optionMarkInfo(selected);
-    var signature = [label, info ? info.icon : "", info ? info.color : "", info ? info.initial : ""].join("|");
+    var provider = selected && selected.dataset ? text(selected.dataset.provider) : "";
+    var signature = [label, provider, info ? info.icon : "", info ? info.color : "", info ? info.initial : ""].join("|");
     if (record.valueSignature !== signature) {
       record.valueSignature = signature;
       value.replaceChildren();
@@ -227,7 +228,7 @@
       if (mark) value.appendChild(mark);
       var valueLabel = document.createElement("span");
       valueLabel.className = "harbor-select-value-label";
-      valueLabel.textContent = label;
+      valueLabel.textContent = provider && !placeholder ? provider + " \u00b7 " + label : label;
       value.appendChild(valueLabel);
     }
     trigger.classList.toggle("is-placeholder", placeholder);

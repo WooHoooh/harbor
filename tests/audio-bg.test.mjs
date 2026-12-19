@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks for the Harbor audio background layer. Zero dependencies, no server, no real audio.
-// Run: node tests/audio-bg.test.mjs   (or: node --test tests/)
+
+
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -314,14 +314,14 @@ test('microphone capture detects sound only when loud and draws 48 bars in visua
   assert.equal(events[0].starting, true);
   assert.ok(events.some((state) => state.capturing && !state.audible));
 
-  // A silent frame must not show the visualizer or the audio subsection.
+
   ctx.stepFrame();
   const layer = ctx.win.document.getElementById('audioBg');
   assert.ok(layer, 'audio layer should be created');
   assert.equal(layer.classList.contains('is-active'), false);
   assert.equal(api.isAudible(), false);
 
-  // Loud frequency data must be sustained briefly before it counts as audio.
+
   ctx.env.frequencyData.fill(128);
   ctx.stepFrame();
   assert.equal(api.isAudible(), false, 'a single loud frame must not open the options');
@@ -346,7 +346,7 @@ test('microphone capture detects sound only when loud and draws 48 bars in visua
   ctx.stepFrame();
   assert.equal(ctx.env.styleReads, readsAfterFirstFrame, 'the theme accent must be cached between frames');
 
-  // Switching back to dots hides the layer; switching to visualizer restores it.
+
   api.setMode('dots');
   assert.equal(api.isVisualizing(), false);
   assert.equal(layer.classList.contains('is-active'), false);
@@ -354,7 +354,7 @@ test('microphone capture detects sound only when loud and draws 48 bars in visua
   assert.equal(api.isVisualizing(), true);
   assert.equal(layer.classList.contains('is-active'), true);
 
-  // A theme change recolours the bars with the new accent and a lower light-theme opacity.
+
   const darkAlpha = Number(bars[0].fillStyle.match(/, ([0-9.]+)\)$/)[1]);
   ctx.env.theme = 'light';
   ctx.env.accent = '#2f6748';
@@ -461,6 +461,62 @@ test('one noisy bin does not count as audio; sustained average energy does', asy
   ctx.stepFrame();
   assert.equal(api.isAudible(), true, 'sustained average energy should trigger it');
   api.stop();
+});
+
+test('ambient mode runs the visualizer from media playback without opening a capture device', async () => {
+  const ctx = makeWindow();
+  const api = boot(ctx);
+  api.setMode('visualizer');
+  api.setAmbient(true);
+  assert.equal(api.getState().ambient, true);
+  assert.equal(api.isAmbient(), true);
+  assert.equal(api.isCapturing(), false);
+  assert.equal(api.isAudible(), true);
+  assert.equal(api.isVisualizing(), true);
+  assert.equal(ctx.env.calls.length, 0, 'ambient bars must not request microphone or display capture');
+  const layer = ctx.win.document.getElementById('audioBg');
+  assert.ok(layer && layer.classList.contains('is-active'));
+  const gfx = layer.querySelector('canvas').getContext('2d');
+  gfx.calls.length = 0;
+  ctx.stepFrame();
+  const first = gfx.calls.filter((call) => call.type === 'bar').map((bar) => bar.h);
+  assert.equal(first.length, 48);
+  assert.ok(first.every((height) => height >= 4));
+  assert.ok(first.some((height) => height > 20), 'ambient bars must rise above the minimum');
+  ctx.env.time += 400;
+  ctx.stepFrame();
+  const second = gfx.calls.filter((call) => call.type === 'bar').slice(-48).map((bar) => bar.h);
+  assert.notDeepEqual(second, first, 'ambient bars must move over time');
+
+
+  api.setMode('dots');
+  assert.equal(api.isVisualizing(), false);
+  assert.equal(layer.classList.contains('is-active'), false);
+  api.setMode('visualizer');
+  assert.equal(layer.classList.contains('is-active'), true);
+
+
+  ctx.env.mic = makeStream([makeTrack('audio')], []);
+  ctx.env.frequencyData.fill(0);
+  const started = api.start('microphone');
+  await ctx.settle();
+  assert.equal(await started, true);
+  ctx.stepFrame();
+  assert.equal(api.isCapturing(), true);
+  assert.equal(api.isAudible(), false, 'silent capture must not inherit ambient audibility');
+  assert.equal(api.isVisualizing(), false);
+  api.stop();
+  assert.equal(api.isAmbient(), true);
+  assert.equal(api.isAudible(), true, 'ambient playback resumes after capture stops');
+  assert.equal(api.isVisualizing(), true);
+  assert.equal(layer.classList.contains('is-active'), true);
+
+  api.setAmbient(false);
+  assert.equal(api.isAmbient(), false);
+  assert.equal(api.isAudible(), false);
+  assert.equal(api.isVisualizing(), false);
+  assert.equal(layer.classList.contains('is-active'), false);
+  assert.equal(ctx.frames.size, 0, 'ambient loop must stop');
 });
 
 test('partial start failure stops captured tracks and closes the audio context', async () => {

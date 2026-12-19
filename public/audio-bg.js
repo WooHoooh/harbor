@@ -1,24 +1,25 @@
-/* Harbor audio background — Web Audio API visualizer layer.
- *
- * Captures tab/screen or microphone audio only after a user gesture, watches the
- * frequency data every animation frame, and draws 48 bars in the active theme's
- * accent colour when the "visualizer" mode is chosen. Nothing is recorded or sent
- * anywhere.
- *
- * Public API:
- *   window.HarborAudioBg = {
- *     start(source), stop(), setMode(mode), isCapturing(), isAudible(),
- *     isVisualizing(), getState(), canUseMicrophone(), canUseDisplay(),
- *     onStateChange(listener), log
- *   }
- * source: "microphone" | "display"; mode: "dots" | "visualizer"
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 (function (root) {
   "use strict";
 
   var doc = root.document;
   if (!doc) return;
-  if (root.HarborAudioBg && root.HarborAudioBg.__module) return; // idempotent on double include
+  if (root.HarborAudioBg && root.HarborAudioBg.__module) return;
 
   var LAYER_ID = "audioBg";
   var BAR_COUNT = 48;
@@ -33,6 +34,7 @@
   var state = {
     mode: "dots",
     capturing: false,
+    ambient: false,
     audible: false,
     starting: false,
     sourceKind: "",
@@ -43,6 +45,7 @@
     inputNode: null,
     analyser: null,
     data: null,
+    ambientData: null,
     raf: 0,
     rafType: "",
     lastAudibleAt: 0,
@@ -64,7 +67,7 @@
   function now() {
     try {
       if (root.performance && typeof root.performance.now === "function") return root.performance.now();
-    } catch (error) { /* fall through */ }
+    } catch (error) {   }
     return Date.now();
   }
 
@@ -91,6 +94,7 @@
       supported: canUseMicrophone(),
       starting: state.starting,
       capturing: state.capturing,
+      ambient: state.ambient,
       audible: state.audible,
       source: state.sourceKind,
       error: state.error
@@ -114,7 +118,7 @@
       if (typeof stream.getTracks === "function") {
         stream.getTracks().forEach(function (track) {
           if (track && typeof track.stop === "function") {
-            try { track.stop(); } catch (error) { /* already stopped */ }
+            try { track.stop(); } catch (error) {   }
           }
         });
       }
@@ -123,7 +127,7 @@
     }
   }
 
-  // ---- background layer ------------------------------------------------------------------------
+
 
   function ensureLayer() {
     if (state.layer && state.layer.isConnected) return state.layer;
@@ -145,7 +149,7 @@
     canvas.className = "audio-bg-canvas";
     canvas.setAttribute("aria-hidden", "true");
     layer.appendChild(canvas);
-    // Paint just above the dot layer and below .app, mirroring the vanta layer contract.
+
     var vanta = doc.getElementById("vantaBg");
     if (vanta && vanta.parentNode) vanta.parentNode.insertBefore(layer, vanta.nextSibling || null);
     else doc.body.insertBefore(layer, doc.body.firstChild || null);
@@ -177,7 +181,7 @@
     try {
       if (typeof gfx.setTransform === "function") gfx.setTransform(1, 0, 0, 1, 0, 0);
       gfx.clearRect(0, 0, canvas.width, canvas.height);
-    } catch (error) { /* ignore */ }
+    } catch (error) {   }
   }
 
   function setLayerActive(on) {
@@ -230,7 +234,8 @@
 
   function drawFrame() {
     var canvas = state.canvas || (state.layer && state.layer.querySelector ? state.layer.querySelector("canvas") : null);
-    if (!canvas || !state.data) return;
+    var data = state.capturing && state.data ? state.data : (state.ambient ? state.ambientData : null);
+    if (!canvas || !data) return;
     var gfx = contextFor(canvas);
     if (!gfx) return;
     var width = Math.max(1, Math.round(root.innerWidth || canvas.clientWidth || 1280));
@@ -248,7 +253,6 @@
       return;
     }
 
-    var data = state.data;
     var barCount = BAR_COUNT;
     var gap = BAR_GAP;
     var barWidth = Math.max(1, (width - gap * (barCount - 1)) / barCount);
@@ -256,12 +260,12 @@
     var light = false;
     try {
       light = doc.documentElement && doc.documentElement.getAttribute("data-theme") === "light";
-    } catch (error) { /* default dark */ }
+    } catch (error) {   }
     var accent = themeAccent();
 
     for (var index = 0; index < barCount; index += 1) {
       var dataIndex = Math.min(data.length - 1, index * step);
-      var value = (data[dataIndex] || 0) / 255; // 0 to 1
+      var value = (data[dataIndex] || 0) / 255;
       var barHeight = Math.max(4, value * height);
       var x = index * (barWidth + gap);
       var y = height - barHeight;
@@ -285,7 +289,7 @@
   }
 
   function updateVisualizer() {
-    var active = state.mode === "visualizer" && state.capturing && state.audible;
+    var active = state.mode === "visualizer" && state.audible && (state.capturing || state.ambient);
     if (active) {
       var layer = ensureLayer();
       if (!layer) return;
@@ -296,12 +300,32 @@
     }
   }
 
-  // ---- capture and analysis --------------------------------------------------------------------
+
+
+
+
+
+  function ambientFrame(time) {
+    if (!state.ambientData) state.ambientData = new Uint8Array(BAR_COUNT);
+    var seconds = Math.max(0, Number(time) || 0) / 1000;
+    var values = state.ambientData;
+    for (var index = 0; index < BAR_COUNT; index += 1) {
+      var position = index / Math.max(1, BAR_COUNT - 1);
+      var wave = 0.5
+        + 0.24 * Math.sin(seconds * (2.1 + (index % 7) * 0.27) + index * 0.73)
+        + 0.16 * Math.sin(seconds * (4.6 + (index % 5) * 0.39) - index * 0.41)
+        + 0.09 * Math.sin(seconds * 8.7 + index * 1.19);
+      var shape = 0.78 + 0.22 * Math.cos((position - 0.28) * Math.PI);
+      var pulse = 0.14 * Math.pow(0.5 + 0.5 * Math.sin(seconds * Math.PI * 3.5), 6);
+      var level = Math.max(0.07, Math.min(0.96, wave * shape + pulse * (1 - position * 0.55)));
+      values[index] = Math.round(level * 255);
+    }
+  }
 
   function scheduleTick() {
     if (state.raf) return;
-    // requestAnimationFrame pauses in hidden tabs; sample with a timer there so the
-    // listening state stays current when the user comes back to Harbor.
+
+
     if (!doc.hidden && typeof root.requestAnimationFrame === "function") {
       state.rafType = "raf";
       state.raf = root.requestAnimationFrame(tick);
@@ -318,40 +342,53 @@
     try {
       if (state.rafType === "raf" && typeof root.cancelAnimationFrame === "function") root.cancelAnimationFrame(id);
       else if (typeof root.clearTimeout === "function") root.clearTimeout(id);
-    } catch (error) { /* ignore */ }
+    } catch (error) {   }
     state.rafType = "";
   }
 
   function tick() {
     state.raf = 0;
-    if (!state.capturing || !state.analyser || !state.data) return;
-    scheduleTick();
-    try {
-      state.analyser.getByteFrequencyData(state.data);
-    } catch (error) {
-      warn("analyser read failed: " + error.message);
+    var live = Boolean(state.capturing && state.analyser && state.data);
+    if (!live && !state.ambient) {
+      if (state.audible) {
+        state.audible = false;
+        updateVisualizer();
+        notify();
+      }
       return;
     }
-    var total = 0;
-    for (var index = 0; index < state.data.length; index += 1) {
-      total += state.data[index] || 0;
-    }
-    var average = state.data.length ? total / state.data.length : 0;
-    var loud = average >= AUDIBLE_THRESHOLD;
-    var time = now();
-    if (loud) {
-      if (!state.loudSince) state.loudSince = time;
-      state.lastAudibleAt = time;
-    } else {
-      state.loudSince = 0;
-    }
-    // Require sustained average energy so one noisy bin or a short click cannot open the UI.
-    var sustained = loud && (time - state.loudSince) >= AUDIBLE_HOLD_MS;
+    scheduleTick();
     var nextAudible;
-    if (state.audible) {
-      nextAudible = loud || (time - state.lastAudibleAt) < SILENCE_HOLD_MS;
+    if (live) {
+      try {
+        state.analyser.getByteFrequencyData(state.data);
+      } catch (error) {
+        warn("analyser read failed: " + error.message);
+        return;
+      }
+      var total = 0;
+      for (var index = 0; index < state.data.length; index += 1) {
+        total += state.data[index] || 0;
+      }
+      var average = state.data.length ? total / state.data.length : 0;
+      var loud = average >= AUDIBLE_THRESHOLD;
+      var time = now();
+      if (loud) {
+        if (!state.loudSince) state.loudSince = time;
+        state.lastAudibleAt = time;
+      } else {
+        state.loudSince = 0;
+      }
+
+      var sustained = loud && (time - state.loudSince) >= AUDIBLE_HOLD_MS;
+      if (state.audible) {
+        nextAudible = loud || (time - state.lastAudibleAt) < SILENCE_HOLD_MS;
+      } else {
+        nextAudible = sustained;
+      }
     } else {
-      nextAudible = sustained;
+      ambientFrame(now());
+      nextAudible = true;
     }
     var changed = nextAudible !== state.audible;
     state.audible = nextAudible;
@@ -365,21 +402,21 @@
       track.addEventListener("ended", function () {
         if (state.capturing) stop();
       });
-    } catch (error) { /* ignore */ }
+    } catch (error) {   }
   }
 
   function cleanupMedia() {
     cancelLoop();
     if (state.context) {
-      try { if (state.inputNode && typeof state.inputNode.disconnect === "function") state.inputNode.disconnect(); } catch (error) { /* ignore */ }
-      try { if (state.analyser && typeof state.analyser.disconnect === "function") state.analyser.disconnect(); } catch (error) { /* ignore */ }
+      try { if (state.inputNode && typeof state.inputNode.disconnect === "function") state.inputNode.disconnect(); } catch (error) {   }
+      try { if (state.analyser && typeof state.analyser.disconnect === "function") state.analyser.disconnect(); } catch (error) {   }
       var context = state.context;
       try {
         if (typeof context.close === "function") {
           var closing = context.close();
           if (closing && typeof closing.catch === "function") closing.catch(function () {});
         }
-      } catch (error) { /* already closed */ }
+      } catch (error) {   }
     }
     stopTracks(state.stream);
     state.stream = null;
@@ -409,11 +446,22 @@
     return "Could not start audio capture.";
   }
 
+  function resumeAmbient() {
+    if (!state.ambient || state.capturing) return false;
+    ambientFrame(now());
+    var changed = !state.audible;
+    state.audible = true;
+    updateVisualizer();
+    scheduleTick();
+    return changed;
+  }
+
   function failStart(message) {
     state.starting = false;
     state.capturing = false;
     state.audible = false;
     state.error = message;
+    resumeAmbient();
     updateVisualizer();
     notify();
     return Promise.resolve(false);
@@ -459,8 +507,8 @@
         noAudio.harborFriendly = true;
         throw noAudio;
       }
-      // Assign these before building nodes so a constructor failure still stops the
-      // stream and closes the audio context in cleanupMedia().
+
+
       state.stream = stream;
       var AudioContextCtor = audioCtor();
       var context = new AudioContextCtor();
@@ -470,7 +518,7 @@
       analyser.fftSize = FFT_SIZE;
       if (typeof analyser.smoothingTimeConstant === "number") analyser.smoothingTimeConstant = 0.8;
       inputNode.connect(analyser);
-      // Intentionally do not connect to context.destination; this avoids microphone feedback.
+
       var binCount = Math.max(1, Number(analyser.frequencyBinCount) || FFT_SIZE / 2);
       state.inputNode = inputNode;
       state.analyser = analyser;
@@ -510,6 +558,7 @@
       state.capturing = false;
       state.audible = false;
       state.error = friendlyError(error, kind);
+      resumeAmbient();
       updateVisualizer();
       notify();
       return false;
@@ -524,8 +573,28 @@
     state.starting = false;
     state.audible = false;
     state.error = "";
+    var resumed = resumeAmbient();
     updateVisualizer();
-    if (active) notify();
+    if (active || resumed) notify();
+  }
+
+
+
+  function setAmbient(active) {
+    var next = Boolean(active);
+    if (state.ambient === next) return;
+    state.ambient = next;
+    if (state.capturing) return;
+    if (next) {
+      var changedOn = resumeAmbient();
+      if (changedOn) notify();
+      return;
+    }
+    cancelLoop();
+    var wasAudible = state.audible;
+    state.audible = false;
+    updateVisualizer();
+    if (wasAudible) notify();
   }
 
   function setMode(mode) {
@@ -548,11 +617,11 @@
   }
 
   root.addEventListener("resize", function () {
-    if (state.mode === "visualizer" && state.capturing && state.audible) drawFrame();
+    if (state.mode === "visualizer" && state.audible && (state.capturing || state.ambient)) drawFrame();
   });
   if (typeof doc.addEventListener === "function") {
     doc.addEventListener("visibilitychange", function () {
-      if (!state.capturing) return;
+      if (!state.capturing && !state.ambient) return;
       if (state.raf && state.rafType === "timeout" && !doc.hidden && typeof root.requestAnimationFrame === "function") {
         cancelLoop();
       }
@@ -568,9 +637,11 @@
     start: start,
     stop: stop,
     setMode: setMode,
+    setAmbient: setAmbient,
     isCapturing: function () { return state.capturing; },
+    isAmbient: function () { return state.ambient; },
     isAudible: function () { return state.audible; },
-    isVisualizing: function () { return state.mode === "visualizer" && state.capturing && state.audible; },
+    isVisualizing: function () { return state.mode === "visualizer" && state.audible && (state.capturing || state.ambient); },
     getState: snapshot,
     canUseMicrophone: canUseMicrophone,
     canUseDisplay: canUseDisplay,

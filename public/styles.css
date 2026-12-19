@@ -151,7 +151,7 @@ body { text-transform: none; font-variant: normal; }
   min-height: 100vh;
 }
 
-/* Sidebar */
+
 .sidebar {
   position: sticky;
   top: 0;
@@ -275,7 +275,7 @@ body { text-transform: none; font-variant: normal; }
 
 .nav-toggle { display: none; }
 
-/* Main shell */
+
 .main { display: flex; min-width: 0; min-height: 100vh; flex-direction: column; }
 
 .topbar {
@@ -392,7 +392,7 @@ body { text-transform: none; font-variant: normal; }
 
 .view { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
 
-/* KPI strip */
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -431,7 +431,7 @@ body { text-transform: none; font-variant: normal; }
   text-overflow: ellipsis;
 }
 
-/* Panels and sections */
+
 .overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(340px, .8fr);
@@ -491,7 +491,7 @@ body { text-transform: none; font-variant: normal; }
 }
 .quiet-link:hover { color: var(--text); }
 
-/* Agent rows */
+
 .agent-list { display: flex; flex-direction: column; }
 .agent-row {
   display: flex;
@@ -603,7 +603,7 @@ body { text-transform: none; font-variant: normal; }
 .status-pill.is-warn .status-dot,
 .status-pill.is-info .status-dot { background: var(--text-2); }
 
-/* Empty and loading states */
+
 .empty-state {
   display: flex;
   align-items: flex-start;
@@ -672,7 +672,7 @@ body { text-transform: none; font-variant: normal; }
 .no-state h2 { margin: 0 0 6px; font-size: 16px; font-weight: 550; }
 .no-state p { margin: 0 0 16px; color: var(--text-3); font-size: 12px; line-height: 1.6; }
 
-/* Token bars */
+
 .usage-total-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .usage-total { min-width: 0; }
 .usage-total-label { display: block; color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
@@ -727,7 +727,7 @@ body { text-transform: none; font-variant: normal; }
 .token-seg.seg-unknown { background: var(--text-3); }
 .token-empty-bar { height: 7px; border-radius: 3px; background: var(--track); }
 
-/* Limits */
+
 .limits-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -793,7 +793,7 @@ body { text-transform: none; font-variant: normal; }
 .limit-gauge-block { display: flex; flex-direction: column; align-items: center; gap: 5px; flex: none; }
 .limit-gauge-plan { max-width: 70px; overflow: hidden; color: var(--text-3); font-family: var(--mono); font-size: 10.5px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Usage view */
+
 .view-note {
   display: flex;
   align-items: flex-start;
@@ -898,7 +898,7 @@ body { text-transform: none; font-variant: normal; }
 .session-more { padding: 8px 19px 11px; color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
 .usage-empty { padding: 21px 19px; color: var(--text-3); font-size: 11px; }
 
-/* Agents view */
+
 .session-group { min-width: 0; }
 .group-head { display: flex; align-items: baseline; gap: 9px; margin: 0 0 8px; padding: 0 2px; }
 .group-title { margin: 0; color: var(--text); font-size: 13px; font-weight: 550; }
@@ -909,7 +909,7 @@ body { text-transform: none; font-variant: normal; }
 .session-panel .agent-row:first-child { border-top: 0; }
 .agent-link { margin-left: 2px; font-size: 10.5px; }
 
-/* Models view */
+
 .models-toolbar {
   display: flex;
   flex-direction: column;
@@ -1017,7 +1017,7 @@ body { text-transform: none; font-variant: normal; }
 .models-empty { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .models-empty .empty-state { padding: 34px 20px; }
 
-/* Limits view */
+
 .limit-provider-stack { display: flex; flex-direction: column; gap: 12px; }
 .limit-provider-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
 .limit-provider-head {
@@ -1056,7 +1056,7 @@ body { text-transform: none; font-variant: normal; }
 .limit-reset-time { color: var(--text-3); }
 .limit-reset-time time { color: var(--text-2); }
 
-/* Drawer */
+
 .drawer-layer {
   position: fixed;
   inset: 0;
@@ -1098,14 +1098,6 @@ body { text-transform: none; font-variant: normal; }
 .drawer-kicker { margin: 0 0 3px; color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
 .drawer h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.2px; }
 .drawer-scroll { flex: 1; overflow-y: auto; padding: 16px 20px 32px; }
-.appearance-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 13px 0 16px;
-  border-bottom: 1px solid var(--line);
-}
 .setting-label { margin: 0; color: var(--text); font-size: 12px; font-weight: 550; }
 .setting-note { margin: 3px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.5; }
 .theme-switch {
@@ -1351,7 +1343,6 @@ body { text-transform: none; font-variant: normal; }
   .drawer-scroll { padding: 14px 16px 26px; }
   .drawer-head { padding: 18px 16px 14px; }
   .drawer h2 { font-size: 22px; }
-  .appearance-row { align-items: flex-start; flex-direction: column; gap: 10px; }
   .skip-link { top: 8px; left: 8px; }
 }
 
@@ -1385,7 +1376,7 @@ body { text-transform: none; font-variant: normal; }
 
 [data-theme="light"] .provider-logo svg { filter: grayscale(1) brightness(.45); }
 
-/* Harbor interface pass */
+
 :root, [data-theme="dark"] {
   --sans: "Geist", "Segoe UI", sans-serif;
   --mono: "Geist Mono", Consolas, monospace;
@@ -1541,9 +1532,9 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
   .connection-actions { gap: 5px; }
 }
 
-/* ==========================================================================
-   Harbor upgrade: real brand icons, Theos card, Tree page, motion
-   ========================================================================== */
+
+
+
 
 .provider-logo .provider-icon {
   display: block;
@@ -1568,7 +1559,7 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
 .model-row:hover .provider-logo,
 .model-group:hover .model-group-head .provider-logo { transform: translateY(-1px) scale(1.04); border-color: var(--text-2); }
 
-/* Theos and unlimited cards */
+
 .limit-card { transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
 .limit-card.is-theos {
   display: grid;
@@ -1646,7 +1637,7 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
 .usage-unlimited-copy { color: var(--text-3); font-size: 11px; line-height: 1.5; }
 .usage-theos-reset { color: var(--text-3); font-family: var(--mono); font-size: 10.5px; }
 
-/* Tree page */
+
 .tree-intro {
   display: flex;
   flex-wrap: wrap;
@@ -1674,7 +1665,7 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
 .tree-host .htree { height: clamp(520px, 68vh, 780px); }
 .tree-host .htree.is-empty { min-height: 360px; }
 
-/* Motion: subtle, monochrome, respects reduced motion */
+
 @keyframes harbor-view-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
@@ -1687,8 +1678,8 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .28); }
   50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); }
 }
-/* Views render in their final position: no entrance fade or slide that can
-   shift the layout or get caught halfway by a screenshot. */
+
+
 .view, .tree-intro { animation: none; }
 .agent-status .status-dot.is-live,
 .status-dot.is-live { animation: harbor-live-pulse 2.2s ease-in-out infinite; }

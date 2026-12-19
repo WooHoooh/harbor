@@ -1,7 +1,7 @@
-// tests/spawn.test.mjs - Harbor "+ Agents" supports DeepAI agents and Freebuff tasks.
-// No real launches: freebuff tests use an empty fake helper that exits at once,
-// DeepAI tests use a fake helper script that prints JSON, and validation tests
-// fail before any spawn happens.
+
+
+
+
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,7 +52,7 @@ function restoreEnv() {
   else process.env.HARBOR_DEEPAI_HELPER = savedDeepAiHelper;
 }
 
-// Fake deepai-swarm helper: records each call in a log file and prints JSON.
+
 function writeDeepAiHelper(dir, options = {}) {
   const file = path.join(dir, 'fake-deepai.mjs');
   const log = path.join(dir, 'deepai-calls.jsonl');
@@ -105,7 +105,7 @@ test.after(() => {
   restoreEnv();
   process.chdir(START_CWD);
   for (const dir of tempDirs) {
-    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {   }
   }
 });
 
@@ -354,7 +354,7 @@ test('spawnAgents launches one detached Freebuff task and reports it', async () 
   tempDirs.push(dir);
   const helper = path.join(dir, 'fake-contact.mjs');
   const lock = path.join(dir, 'contact.lock');
-  // Empty file: Node exits at once, so nothing is launched and no lock is taken.
+
   fs.writeFileSync(helper, '');
   useEnv(helper, lock);
   try {

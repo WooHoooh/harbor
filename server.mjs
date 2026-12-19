@@ -33,6 +33,8 @@ import { AuthError, createAuth } from './auth.mjs';
 import { deepaiThreadsPath, freebuffAgentsPath } from './paths.mjs';
 import { getWindowsStartupStatus, setWindowsStartup, windowsStartupSupported } from './setup.mjs';
 import { createArtworkResolver } from './media-art.mjs';
+import { applyUpdate, checkForUpdate } from './updater.mjs';
+import { usageSourceName } from './usage-sources.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -42,8 +44,8 @@ const PORT_ENV = String(process.env.HARBOR_PORT || '').trim()
 const PORT = Number(PORT_ENV || 5573);
 const HOST_ENV = String(process.env.HARBOR_HOST || '').trim();
 const HOST = HOST_ENV || '127.0.0.1';
-// Extra Host header names that a reverse proxy or tunnel (for example a
-// Cloudflare quick tunnel) may send. Opt-in only; exact names, no wildcards.
+
+
 const PUBLIC_HOSTS = String(process.env.HARBOR_PUBLIC_HOSTS || '')
   .split(/[\s,]+/)
   .map((value) => normalizeHost(value.replace(/:\d+$/, '')))
@@ -96,7 +98,6 @@ const COLLECTORS = [
   { id: 'freebuff', name: 'Freebuff', file: 'freebuff.mjs' },
   { id: 'opencode', name: 'OpenCode', file: 'opencode.mjs' },
   { id: 'deepai', name: 'DeepAI', file: 'deepai.mjs' },
-  { id: 'copilot', name: 'Copilot', file: 'copilot.mjs' },
 ];
 const LIVE_DEFINITION = { id: 'live', name: 'Live agents' };
 
@@ -108,9 +109,9 @@ let liveInflight = null;
 let liveGeneration = 0;
 let publicRootReal = null;
 
-// Response caches: each endpoint serves a fresh value fast, then keeps serving
-// the last value while one background refresh runs (stale-while-revalidate).
-// A slow collector never blocks a page load or a poll again.
+
+
+
 const STATE_CACHE_MS = 2500;
 const STATE_STALE_MS = 60000;
 const LIVE_SNAPSHOT_CACHE_MS = 2500;
@@ -150,8 +151,8 @@ function createSwrCache(refresh, freshMs, staleMs) {
         const age = Date.now() - entry.at;
         if (age < freshMs) return entry.value;
         if (age < staleMs) {
-          // Refresh after the response is written so a slow rebuild cannot
-          // delay the request that triggered it.
+
+
           const timer = setTimeout(() => { run().catch(() => {}); }, 0);
           timer.unref?.();
           return entry.value;
@@ -206,11 +207,11 @@ function cleanText(value, max = 300) {
   return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
 }
 
-// Rate-limit key for failed PIN attempts. A local tunnel or reverse proxy (for
-// example cloudflared) connects from loopback and passes the real client
-// address. Cloudflare sets and overwrites Cf-Connecting-Ip at its edge, so a
-// remote client cannot choose its bucket, and remote failures do not lock out
-// logins made directly on this computer.
+
+
+
+
+
 function rateLimitClientIp(request) {
   const remote = String(request.socket && request.socket.remoteAddress || '');
   const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
@@ -230,8 +231,8 @@ function isLoopbackAddress(value) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
-// First-run setup is only for a browser on this computer. Tunnel and proxy
-// headers, LAN addresses, and non-loopback Host names are all refused.
+
+
 function isLocalSetupRequest(request) {
   const remote = request.socket && request.socket.remoteAddress;
   if (!isLoopbackAddress(remote)) return false;
@@ -254,7 +255,7 @@ function addInterfaceHosts(target) {
         if (address) target.add(address);
       }
     }
-  } catch { /* interface list is optional */ }
+  } catch {   }
   return target;
 }
 
@@ -269,7 +270,7 @@ function allowedHostNames() {
       names.add(machineName);
       names.add(`${machineName}.local`);
     }
-  } catch { /* hostname is optional */ }
+  } catch {   }
   addInterfaceHosts(names);
   for (const publicHost of PUBLIC_HOSTS) names.add(publicHost);
   if (!WILDCARD_HOSTS.has(HOST)) {
@@ -298,19 +299,19 @@ function listeningUrls(port, boundAddress) {
           if (entry.address && !hosts.includes(entry.address)) hosts.push(entry.address);
         }
       }
-    } catch { /* interface list is optional */ }
+    } catch {   }
   } else {
     hosts.push(actualHost === '::1' ? 'localhost' : actualHost);
   }
   return hosts.map((host) => `http://${formatHostForUrl(host)}:${port}`);
 }
 
-// --- Port preflight -------------------------------------------------------
-// Windows lets a second process bind 127.0.0.1:PORT while an older process
-// holds 0.0.0.0:PORT (and the reverse), so a failed listen() is not proof the
-// port is free. Before binding, connect to every address Harbor could be
-// reached on. Any TCP answer at all means something else already serves the
-// port; this never inspects or kills processes.
+
+
+
+
+
+
 
 function probeAddresses(port, host) {
   const addresses = [];
@@ -327,8 +328,8 @@ function probeAddresses(port, host) {
     add('127.0.0.1');
     add('::1');
   }
-  // A listener bound to one interface address is invisible to the loopback
-  // probes, so probe the machine's own interface addresses too.
+
+
   addInterfaceHosts(new Set()).forEach((address) => {
     if (/^[0-9.]+$/.test(address)) add(address);
   });
@@ -337,10 +338,10 @@ function probeAddresses(port, host) {
 
 function probePort(port, host, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
-    // The answer to "is anything listening here?" is whether the TCP handshake
-    // completes: established or refused. A full connect() is used on purpose.
-    // (connectEx/allowHalfOpen sockets can report 'connect' without ever
-    // delivering data or close events on Windows; that produced false timeouts.)
+
+
+
+
     let settled = false;
     const finish = (result) => {
       if (settled) return;
@@ -350,15 +351,15 @@ function probePort(port, host, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
       resolve(result);
     };
     const socket = connect({ host, port, autoSelectFamily: false });
-    // No timer.unref() here: while a TCP connect is pending libuv may not keep
-    // the loop alive, so an unref'd timeout never fires and the probe hangs.
-    // A timeout or an unrecognised socket error does not prove the port is free;
-    // it is recorded as unknown and reported at startup. The bind still decides.
+
+
+
+
     const timer = setTimeout(() => finish({ address: host, reachable: false, reason: 'timeout', unknown: true }), timeoutMs);
     socket.on('connect', () => finish({ address: host, reachable: true, reason: 'answer' }));
     socket.on('error', (error) => {
       const code = error && error.code;
-      // A refused connection is the only proof that nothing is listening.
+
       if (code === 'ECONNREFUSED') {
         finish({ address: host, reachable: false, reason: 'refused' });
         return;
@@ -489,8 +490,8 @@ async function runCollectors() {
   return { providers: await Promise.all(COLLECTORS.map((definition) => loadCollector(definition))) };
 }
 
-// collectors/live.mjs is an optional process scanner (export: collectLiveAgents).
-// Its agents are merged into /api/state.agents; it never runs after the first failure.
+
+
 async function loadLiveAgents(definition) {
   const filePath = path.join(ROOT, 'collectors', 'live.mjs');
   try {
@@ -526,8 +527,8 @@ async function loadLiveAgents(definition) {
   }
 }
 
-// Live discovery blocks briefly and is not required, so it refreshes in the
-// background and a slow scan is simply served from the previous result.
+
+
 function warmLiveAgents(definition) {
   if (liveInflight || (liveCache && Date.now() - liveCache.at < LIVE_WARM_MS)) return;
   const generation = liveGeneration;
@@ -628,6 +629,32 @@ async function loadCcUsage(notes) {
   }
 }
 
+function providerFromUsageSource(id, usage) {
+  const name = usageSourceName(id) || id;
+  const hasUsage = Boolean(usage && usage.detected);
+  const total = hasUsage ? Number(usage.totalTokens) || 0 : 0;
+  return normalizeCollectorResult({ id, name }, {
+    id,
+    name,
+    status: 'local',
+    tokens: {
+      input: hasUsage ? Number(usage.inputTokens) || 0 : 0,
+      output: hasUsage ? Number(usage.outputTokens) || 0 : 0,
+      reasoning: 0,
+      cacheRead: hasUsage ? Number(usage.cacheReadTokens) || 0 : 0,
+      cacheWrite: hasUsage ? Number(usage.cacheCreationTokens) || 0 : 0,
+      total,
+    },
+    costUsd: hasUsage && Number.isFinite(Number(usage.totalCost)) ? Number(usage.totalCost) : null,
+    sessions: [],
+    limits: [],
+    models: [],
+    agents: [],
+    notes: [hasUsage ? 'Usage read from ccusage for this local source.' : 'Local usage files detected.'],
+    errors: [],
+  });
+}
+
 function ccusageSummary(provider) {
   return {
     detected: Boolean(provider.detected),
@@ -644,8 +671,8 @@ function ccusageSummary(provider) {
   };
 }
 
-// ccusage is the cross-check for Codex, OpenCode and Copilot. If a collector
-// total ever drifts from ccusage, the ccusage total is authoritative.
+
+
 function reconcileWithCcusage(provider, ccusage) {
   if (!provider || !ccusage || !ccusage.providers) return;
   const usage = ccusage.providers[provider.id];
@@ -659,12 +686,15 @@ function reconcileWithCcusage(provider, ccusage) {
       const ccOutput = Number(usage.outputTokens) || 0;
       const cacheRead = Number(usage.cacheReadTokens) || 0;
       const cacheWrite = Number(usage.cacheCreationTokens) || 0;
-      // Codex and Copilot report output including reasoning; OpenCode reports
-      // reasoning separately. Keep the breakdown additive after reconciling.
-      const output = provider.id === 'codex' || provider.id === 'copilot'
-        ? Math.max(0, ccOutput - reasoning)
-        : ccOutput;
-      const parts = ccInput + output + reasoning + cacheRead + cacheWrite;
+
+
+      let output = ccOutput;
+      let parts = ccInput + output + reasoning + cacheRead + cacheWrite;
+      if (parts !== target && reasoning > 0) {
+        const adjusted = Math.max(0, ccOutput - reasoning);
+        const candidate = ccInput + adjusted + reasoning + cacheRead + cacheWrite;
+        if (candidate === target) { output = adjusted; parts = candidate; }
+      }
       if (parts === target) {
         provider.tokens = { input: ccInput, output, reasoning, cacheRead, cacheWrite, total: target };
         provider.notes = Array.isArray(provider.notes) ? provider.notes : [];
@@ -1145,6 +1175,15 @@ async function buildState() {
     if (provider.id === 'claude' && detection.programs.claude.detected) activeIds.add('claude');
   }
   const providers = collectorState.providers.filter((provider) => activeIds.has(provider.id));
+  const covered = new Set(collectorState.providers.map((provider) => provider.id));
+  for (const id of detection.ids) {
+    if (covered.has(id)) continue;
+
+    const piSources = id === 'pi' && Array.isArray(detection.programs.pi?.sources) ? detection.programs.pi.sources : [];
+    if (id === 'pi' && piSources.length && piSources.every((value) => /deepai-code/i.test(value))) continue;
+    const usage = ccusage && ccusage.providers ? ccusage.providers[id] : null;
+    providers.push(providerFromUsageSource(id, usage));
+  }
   for (const provider of providers) reconcileWithCcusage(provider, ccusage);
   const catalog = await loadCatalog(notes, activeIds);
   const deepaiProvider = providers.find((provider) => provider.id === 'deepai') || null;
@@ -1163,8 +1202,8 @@ async function buildState() {
       if (!agent.id) {
         agent.id = `${provider.id}:${agent.threadId || agent.startedAt || agent.name}`;
       }
-      // Agent arrays inside collector snapshots commonly omit display fields;
-      // fill them from the provider snapshot without overriding what was given.
+
+
       agent.name ||= agent.task || `${provider.name} agent`;
       agent.task ||= agent.name;
       agent.modelName ||= agent.model;
@@ -1421,8 +1460,8 @@ function stopMediaBridge() {
   if (!state) return;
   state.alive = false;
   failMediaPending(state, new Error('Media helper stopped.'));
-  try { state.child.stdin.write('exit\n'); } catch { /* helper may already be gone */ }
-  try { state.child.kill(); } catch { /* helper may already be gone */ }
+  try { state.child.stdin.write('exit\n'); } catch {   }
+  try { state.child.kill(); } catch {   }
 }
 
 function getMediaBridge() {
@@ -1495,8 +1534,8 @@ function mediaRequest(command, timeoutMs = 4000) {
     };
     entry.timer = setTimeout(() => {
       entry.reject(new Error('Media helper timed out.'));
-      // Helper replies are matched in order. A late reply after a timeout
-      // would be handed to the next queued command, so restart the bridge.
+
+
       if (mediaBridge === bridge) stopMediaBridge();
     }, timeoutMs);
     if (entry.timer.unref) entry.timer.unref();
@@ -1516,8 +1555,8 @@ async function handleApi(request, response, url) {
   const method = request.method || 'GET';
   const head = method === 'GET' || method === 'HEAD';
 
-  // Public auth endpoints. Everything else under /api requires a valid
-  // session cookie bound to this browser's device UDID.
+
+
   if (pathname === '/api/version' && head) {
     sendJson(response, 200, identity());
     return;
@@ -1587,8 +1626,8 @@ async function handleApi(request, response, url) {
     return;
   }
 
-  // First-run setup. Available before PIN setup from loopback only, so a new
-  // installation can create its PIN in a browser at http://127.0.0.1:5573/setup.
+
+
   if (pathname === '/api/setup/status' && head) {
     if (!isLocalSetupRequest(request)) {
       sendJson(response, 403, { ok: false, error: 'Setup is available on this computer only. Open http://127.0.0.1:5573/setup on the computer that runs Harbor.' });
@@ -1627,8 +1666,8 @@ async function handleApi(request, response, url) {
       const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
       const confirmPin = typeof body.confirmPin === 'string' ? body.confirmPin.trim() : pin;
       if (confirmPin !== pin) throw new HttpError(400, 'The PINs do not match.');
-      // First run only: AUTH.setupPin refuses once a PIN exists. Later PIN
-      // changes go through /api/auth/change-pin with the current PIN.
+
+
       const setup = AUTH.setupPin({
         pin,
         req: request,
@@ -1649,7 +1688,7 @@ async function handleApi(request, response, url) {
           const status = await getWindowsStartupStatus();
           startup.enabled = status.enabled === true;
           startup.message = status.message || '';
-        } catch { /* Leave startup reported as off. */ }
+        } catch {   }
       }
       invalidateStateCache();
       const cookies = setup.setCookies || [];
@@ -1712,6 +1751,25 @@ async function handleApi(request, response, url) {
       uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
       ...identity(),
     });
+    return;
+  }
+
+  if (pathname === '/api/update/check' && head) {
+    try {
+      sendJson(response, 200, await checkForUpdate());
+    } catch (error) {
+      sendJson(response, 502, { ok: false, error: cleanText(error && error.message, 220) || 'Could not check for updates' });
+    }
+    return;
+  }
+
+  if (pathname === '/api/update/apply' && method === 'POST') {
+    try {
+      const result = await applyUpdate();
+      sendJson(response, 200, result);
+    } catch (error) {
+      sendJson(response, 500, { ok: false, error: cleanText(error && error.message, 220) || 'Could not update Harbor' });
+    }
     return;
   }
 
@@ -1863,8 +1921,8 @@ async function handleApi(request, response, url) {
       sendJson(response, 200, mediaStatusCache.payload);
       return;
     }
-    // During a track change the system session can drop its title for a poll or
-    // two. Hold the last real track briefly instead of flashing "offline".
+
+
     const heldPayload = () => {
       if (!mediaLastGood.payload || Date.now() - mediaLastGood.at >= MEDIA_STALE_GRACE_MS) return null;
       return { ...mediaLastGood.payload, held: true };
@@ -2025,8 +2083,8 @@ async function handleApi(request, response, url) {
     invalidateCollectors();
     liveSnapshotCache.stale();
     conversationsCache.stale();
-    // Rebuild state in the background; the next /api/state request waits on
-    // this same in-flight rebuild instead of starting a second cold pass.
+
+
     stateCache.refresh().catch(() => {});
     sendJson(response, 200, { ok: true });
     return;
@@ -2046,7 +2104,7 @@ async function handleApi(request, response, url) {
   }
 
   if (pathname.startsWith('/api/')) {
-    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/refresh', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
+    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
       || deleteProvider) {
       const allowByPath = {
         '/api/version': 'GET, HEAD',
@@ -2076,6 +2134,8 @@ async function handleApi(request, response, url) {
         '/api/providers': 'GET, HEAD',
         '/api/connections/test': 'POST',
         '/api/refresh': 'POST',
+        '/api/update/check': 'GET, HEAD',
+        '/api/update/apply': 'POST',
       };
       const allow = deleteProvider ? 'DELETE' : allowByPath[pathname] || 'GET, HEAD';
       sendJson(response, 405, { ok: false, error: 'Method not allowed' }, { Allow: allow });
@@ -2126,7 +2186,7 @@ async function serveStatic(request, response, pathname) {
     return;
   }
 
-  // Keep relative asset URLs working: /setup/ redirects to /setup.
+
   if (decoded === '/setup/') {
     response.writeHead(302, { Location: '/setup', 'Cache-Control': 'no-store' });
     response.end();
@@ -2324,8 +2384,8 @@ server.on('error', (error) => {
   process.exitCode = 1;
 });
 
-// HARBOR_SKIP_PORT_CHECK=1 is for automated tests that own a throwaway port.
-// It skips only the probe; the bind itself and its EADDRINUSE handling stay on.
+
+
 const SKIP_PORT_CHECK = /^(1|true|yes)$/i.test(String(process.env.HARBOR_SKIP_PORT_CHECK || '').trim());
 let unknownPortLimits = '';
 
@@ -2341,8 +2401,8 @@ async function start() {
       for (const line of stalePortMessage(PORT, HOST, answered)) console.error(line);
       process.exit(1);
     }
-    // An address that hung or reset did not prove it is free, but the bind
-    // below still decides; completing it means nothing else holds that address.
+
+
     const unknown = results.filter((result) => result.unknown);
     if (unknown.length) {
       unknownPortLimits = `Could not probe ${unknown.map((result) => `${formatHostForUrl(result.address)}:${PORT} (${result.reason})`).join(', ')} before binding.`;
@@ -2350,8 +2410,8 @@ async function start() {
   }
 
   server.once('error', (error) => {
-    // The generic listener above prints the real diagnosis; this only makes
-    // sure the exit code is 1 rather than Node's default of 1-by-uncaught.
+
+
     if (error && error.code === 'EADDRINUSE') {
       process.exitCode = 1;
       process.exit(1);
@@ -2385,7 +2445,7 @@ async function start() {
     if (PUBLIC_HOSTS.length) {
       console.log(`Public host names allowed: ${PUBLIC_HOSTS.join(', ')}. Requests with other Host names are rejected.`);
     }
-    // Warm the response caches so the first page load after boot is fast.
+
     stateCache.refresh().catch(() => {});
     liveSnapshotCache.refresh().catch(() => {});
     conversationsCache.refresh().catch(() => {});

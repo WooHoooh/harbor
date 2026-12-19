@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// smoke.mjs - zero-dependency integration smoke test for Harbor.
-// Run from the Harbor root: `node smoke.mjs`
-// Node built-ins only. Starts server.mjs on a test port (default 5583, loopback only),
-// never on 5573, and always tears the test server down. No external network calls.
+
+
+
+
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -19,18 +19,18 @@ if (PORT === 5573) {
   process.exit(1);
 }
 const BASE = `http://127.0.0.1:${PORT}`;
-const REQUIRED_PROVIDERS = ['codex', 'freebuff', 'opencode', 'deepai', 'copilot'];
+const REQUIRED_PROVIDERS = ['codex', 'freebuff', 'opencode', 'deepai'];
 const HELPERS = new Set(['ccusage.mjs', 'deepai-theos.mjs', 'deepai-usage.mjs', 'live.mjs']);
-const EXPECTED_CATALOG_MODELS = 22; // minimum; full provider catalogs add many more models
+const EXPECTED_CATALOG_MODELS = 22;
 const TOKEN_FIELDS = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'total'];
 const COLLECT_TIMEOUT_MS = 10_000;
 const START_TIMEOUT_MS = 15_000;
 const HTTP_TIMEOUT_MS = 20_000;
 
-// --- auth constants ---------------------------------------------------------
-// The shipped initial PIN is a known value that must only ever live in the
-// hashed auth file, never in source or in this suite. Build the needle at
-// runtime so this file does not itself contain the literal.
+
+
+
+
 const INITIAL_PIN_NEEDLE = ['72', '36'].join('');
 const AUTH_STATUS_PATH = '/api/auth/status';
 const AUTH_LOGIN_PATH = '/api/auth/login';
@@ -44,8 +44,8 @@ const AUTH_MODULE = path.join(ROOT, 'auth.mjs');
 function pickTestPin() {
   const forced = String(process.env.HARBOR_TEST_PIN || '').trim();
   if (/^\d{4,8}$/.test(forced) && forced !== INITIAL_PIN_NEEDLE) return forced;
-  // Test runs always use 0000 against throwaway data directories; the live
-  // PIN is never derived from this helper.
+
+
   return '0000';
 }
 
@@ -60,8 +60,8 @@ function pickWrongPin(testPin) {
 const TEST_PIN = pickTestPin();
 const WRONG_PIN = pickWrongPin(TEST_PIN);
 
-// Session cookie jar shared by fetch() and raw http requests. Only cookies the
-// test server set are stored; nothing here is written to disk or printed.
+
+
 function parseSetCookie(header) {
   if (typeof header !== 'string' || !header) return null;
   const [pair, ...attributes] = header.split(';');
@@ -224,14 +224,14 @@ function findSecrets(text) {
   return hits;
 }
 
-// --- auth helpers -----------------------------------------------------------
+
 
 function redactPin(text) {
   return String(text || '').split(TEST_PIN).join('[redacted]');
 }
 
-// Keep the test server and set-pin child away from the operator's real auth
-// configuration: only the temp HARBOR_DATA_DIR / test PIN overrides survive.
+
+
 const AUTH_ENV_KEY = /^HARBOR_(?:PIN|TEST_PIN|AUTH[A-Z_]*|SESSION[A-Z_]*|COOKIE[A-Z_]*)$/i;
 function isolatedEnv(overrides = {}) {
   const env = { ...process.env, ...overrides };
@@ -259,7 +259,7 @@ function readDataFiles(dir, found = []) {
 function authArtifacts() {
   return readDataFiles(testDataDir).map((file) => {
     let text = '';
-    try { text = readFileSync(file, 'utf8'); } catch { /* unreadable */ }
+    try { text = readFileSync(file, 'utf8'); } catch {   }
     return { file, name: path.basename(file), text };
   });
 }
@@ -344,7 +344,7 @@ function cookieFor(setCookies, name) {
   return (setCookies || []).map((header) => parseSetCookie(header)).find((cookie) => cookie && cookie.name === name) || null;
 }
 
-// --- 1. syntax checks -------------------------------------------------------
+
 
 function syntaxChecks() {
   const collectorsDir = path.join(ROOT, 'collectors');
@@ -378,7 +378,7 @@ function syntaxChecks() {
   return { targets, checked, missing, failed, collectorFiles };
 }
 
-// --- 2. catalog -------------------------------------------------------------
+
 
 async function catalogChecks() {
   const catalogPath = path.join(ROOT, 'catalog.mjs');
@@ -595,7 +595,7 @@ async function conversationStatusChecks() {
   }
 }
 
-// --- 3. collectors ----------------------------------------------------------
+
 
 function validateSnapshot(snapshot) {
   const problems = [];
@@ -713,7 +713,7 @@ async function collectorChecks(files) {
         shape = { threw: error.message };
       }
       const keys = shape && typeof shape === 'object' ? Object.keys(shape) : [];
-      // live.mjs is a process scanner merged by server.mjs, not a provider snapshot collector.
+
       const standalone = label === 'live.mjs';
       record(`collector ${label}: helper export (no collect())`, standalone,
         `default() returns {${keys.join(', ')}}${standalone ? ' - not a provider snapshot; server.mjs merges its agents' : ' - server.mjs cannot load it as a provider'}`,
@@ -746,7 +746,7 @@ async function collectorChecks(files) {
   return out;
 }
 
-// --- 4. server --------------------------------------------------------------
+
 
 function findListener() {
   if (process.platform !== 'win32') return false;
@@ -758,8 +758,8 @@ function findListener() {
   return Number.isInteger(pid) && pid > 0 ? pid : false;
 }
 
-// Track liveness with our own 'exit' listener: child.exitCode/signalCode are only
-// refreshed on the process handle (they can lag behind the 'exit' event).
+
+
 function trackProcess(proc) {
   const state = { exited: false, code: null, signal: null, waiters: [] };
   proc.once('exit', (code, signal) => {
@@ -785,8 +785,8 @@ function trackProcess(proc) {
 async function stopServer(proc, state) {
   if (!proc) return { stopped: true, signal: 'not-started' };
   if (state.exited) return { stopped: true, signal: `already exited (${state.signal || state.code})` };
-  // On Windows kill() unconditionally sends TerminateProcess; on POSIX it maps to
-  // real signals. Either way the check is: terminated, and no listener left behind.
+
+
   proc.kill('SIGTERM');
   if (await state.waitForExit(4000)) return { stopped: true, signal: 'SIGTERM' };
   proc.kill('SIGKILL');
@@ -821,8 +821,8 @@ async function serverChecks() {
   if (existsSync(theosCacheSeed)) {
     copyFileSync(theosCacheSeed, path.join(testDataDir, 'theos-cache.json'));
   }
-  // Never reuse the shipped PIN or the operator's real auth file: write a fresh
-  // random PIN hash into the temporary data dir via the maintained script.
+
+
   prepareTempAuth();
 
   modelMock = createHttpServer((req, res) => {
@@ -852,9 +852,9 @@ async function serverChecks() {
   child.stdout.on('data', (chunk) => { log.stdout += chunk; });
   child.stderr.on('data', (chunk) => { log.stderr += chunk; });
 
-  // Readiness: the server is up when it answers HTTP at all. Public auth status
-  // is the probe, so a 401/404 still proves the listener is alive (and lets the
-  // auth checks below report an integration gap instead of a false startup fail).
+
+
+
   const started = Date.now();
   let boot = null;
   let up = false;
@@ -864,7 +864,7 @@ async function serverChecks() {
       boot = await request('GET', AUTH_STATUS_PATH);
       if (boot.status < 500) { up = true; break; }
     } catch {
-      // not listening yet
+
     }
     await sleep(250);
   }
@@ -873,7 +873,7 @@ async function serverChecks() {
   record('server: HTTP listener up within 15s', up, up ? `${startupMs}ms` : `not up${childState.exited ? ' (server exited)' : ''}: ${tail().slice(-300)}`);
   if (!up) return { skipped: true, startupMs, stderr: log.stderr };
 
-  // --- auth gate: public status, no session yet -----------------------------
+
   const unauthHealth = await request('GET', '/api/health', undefined, { auth: false });
   const unauthState = await request('GET', '/api/state', undefined, { auth: false });
   record('server: unauthenticated GET /api/health returns 401', unauthHealth.status === 401,
@@ -906,8 +906,8 @@ async function serverChecks() {
   record('server: temp PIN auth is configured before login', authStatus?.configured === true,
     'temporary hashed PIN loaded from HARBOR_DATA_DIR');
 
-  // If auth is not integrated yet, the authenticated API checks cannot be
-  // meaningful. Report the gap once instead of cascading 401s through 99 checks.
+
+
   if (authStatusRes.status !== 200 || authStatus?.configured !== true) {
     record('server: PIN auth integration ready for API checks', false,
       `auth status HTTP ${authStatusRes.status}, configured=${authStatus?.configured}; API checks skipped until PIN auth lands`);
@@ -937,7 +937,7 @@ async function serverChecks() {
     healthJson ? `service=${healthJson.service} v=${healthJson.version}` : `non-JSON: ${health.text.slice(0, 120)}`);
   record('server: startup log identifies Harbor', /Harbor listening on http:\/\/127\.0\.0\.1:/i.test(log.stdout),
     log.stdout.trim().split(/\r?\n/).slice(-1)[0] || 'no startup output');
-  /// any listener on the test port must be a loopback address
+
   let loopbackOnly = false;
   if (process.platform === 'win32') {
     const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -948,8 +948,8 @@ async function serverChecks() {
   }
   record('server: listener is loopback only', loopbackOnly, `${loopbackOnly ? '127.0.0.1' : 'see netstat'} on ${PORT}`);
 
-  // Host allowlist accepts local names/addresses and blocks DNS rebinding and cross-origin POSTs.
-  // These carry the authenticated session cookie, so they exercise auth + host checks together.
+
+
   const machineHost = String(osHostname() || '').toLowerCase();
   const machineHostRes = await rawRequest('GET', '/api/health', { Host: `${machineHost}:${PORT}` });
   record('server: Host allowlist accepts machine hostname', machineHostRes.status === 200,
@@ -1018,10 +1018,9 @@ async function serverChecks() {
       ccusageMeta ? `detected=${ccusageMeta.detected.join(',')}` : 'missing', false);
     const codexRow = (Array.isArray(state.providers) ? state.providers : []).find((row) => row?.id === 'codex');
     const opencodeRow = (Array.isArray(state.providers) ? state.providers : []).find((row) => row?.id === 'opencode');
-    const copilotRow = (Array.isArray(state.providers) ? state.providers : []).find((row) => row?.id === 'copilot');
-    record('server: Codex/OpenCode/Copilot totals match ccusage',
-      codexRow?.tokens?.total === 81792113 && opencodeRow?.tokens?.total === 49346496 && copilotRow?.tokens?.total === 90471,
-      `codex=${codexRow?.tokens?.total} opencode=${opencodeRow?.tokens?.total} copilot=${copilotRow?.tokens?.total}`);
+    record('server: Codex/OpenCode totals match ccusage',
+      codexRow?.tokens?.total === 81792113 && opencodeRow?.tokens?.total === 49346496,
+      `codex=${codexRow?.tokens?.total} opencode=${opencodeRow?.tokens?.total}`);
     const providerRows = Array.isArray(state.providers) ? state.providers : [];
     const deepaiModels = providerRows.find((row) => row?.id === 'deepai')?.models || [];
     const providerModelsCanonical = deepaiModels.every((model) => model?.provider === 'deepai');
@@ -1055,8 +1054,8 @@ async function serverChecks() {
   record('server: GET / 200 text/html', rootRes.status === 200 && /text\/html/i.test(rootRes.contentType),
     `status=${rootRes.status} ${rootRes.text.length}B ${rootRes.ms}ms`);
 
-  // The requirement lists /styles.css and /app.js as required 200s. When the file
-  // is simply not written yet the failure is a missing deliverable, not a server bug.
+
+
   const cssRes = await request('GET', '/styles.css');
   const cssMissing = !existsSync(path.join(ROOT, 'public', 'styles.css'));
   record('server: GET /styles.css 200', cssRes.status === 200 && /text\/css/i.test(cssRes.contentType),
@@ -1069,7 +1068,7 @@ async function serverChecks() {
   const html = rootRes.text;
   for (const asset of ['styles.css', 'mobile.css', 'tree.css', 'app.js', 'icons.js', 'tree.js']) {
     const escaped = asset.replace('.', '\\.');
-    // accept href="styles.css", href="./styles.css" and href="/styles.css"
+
     const tag = (asset.endsWith('.css') ? 'href' : 'src') + `=["'](?:\\.{0,2}/)?(?:[\\w.-]+/)*${escaped}"`;
     const linked = new RegExp(tag).test(html);
     record(`server: index.html references /${asset}`, linked, linked ? 'linked' : `no href/src for ${asset}`, false);
@@ -1109,8 +1108,8 @@ async function serverChecks() {
     && /freebuff-account-stats/.test(appSource),
     'provider.accountUsage -> buildFreebuffAccountBlock()');
   const swRes = await request('GET', '/sw.js');
-  record('server: service worker cache bumped to v25',
-    swRes.status === 200 && /harbor-shell-v25/.test(swRes.text) && !/harbor-shell-v24/.test(swRes.text) && !/harbor-shell-v17/.test(swRes.text),
+  record('server: service worker cache bumped to v27',
+    swRes.status === 200 && /harbor-shell-v27/.test(swRes.text) && !/harbor-shell-v26/.test(swRes.text) && !/harbor-shell-v17/.test(swRes.text),
     `status=${swRes.status} cache=${(swRes.text.match(/harbor-shell-v\d+/) || ['missing'])[0]}`);
   const upgradeRes = await request('GET', '/upgrade.css');
   record('server: upgrade.css styles the Freebuff account block',
@@ -1218,12 +1217,23 @@ async function serverChecks() {
     && restoreJson.connection?.id === 'codex' && restoredConnections?.some((row) => row.id === 'codex')
     && restoredKnown.some((row) => row.id === 'codex' && row.active === true), `HTTP ${restoreBuiltin.status}`);
 
+  const keylessCustom = await request('POST', '/api/connections', {
+    name: 'Smoke Keyless', protocol: 'anthropic', baseUrl: `http://127.0.0.1:${modelMockPort}`,
+  });
+  const keylessJson = tryJson(keylessCustom.text);
+  const keylessId = keylessJson?.connection?.id;
+  record('server: add keyless custom provider with Anthropic SDK', keylessCustom.status === 200
+    && keylessJson?.ok === true && keylessJson.connection?.configured === true
+    && keylessJson.connection?.protocol === 'anthropic' && !keylessJson.connection?.maskedKey,
+  `HTTP ${keylessCustom.status} id=${keylessId} protocol=${keylessJson?.connection?.protocol}`);
+  if (keylessId) await request('DELETE', `/api/connections/${encodeURIComponent(keylessId)}`);
+
   const invalidCustom = await request('POST', '/api/connections', { name: 'Bad', mode: 'local', baseUrl: 'file:///etc/passwd' });
   record('server: invalid custom base URL -> 400', invalidCustom.status === 400
     && typeof tryJson(invalidCustom.text)?.error === 'string', `HTTP ${invalidCustom.status} ${tryJson(invalidCustom.text)?.error || ''}`);
 
   const tests = {};
-  for (const provider of ['deepai', 'freebuff', 'copilot']) {
+  for (const provider of ['deepai', 'freebuff', 'opencode']) {
     const res = await request('POST', '/api/connections/test', { provider });
     const json = tryJson(res.text);
     const shapeOk = res.status === 200 && json && typeof json.ok === 'boolean' && typeof json.status === 'string' && typeof json.message === 'string';
@@ -1249,7 +1259,7 @@ async function serverChecks() {
   const wrongMethod = await request('GET', '/api/refresh');
   record('server: GET /api/refresh -> 405', wrongMethod.status === 405, `HTTP ${wrongMethod.status}`, false);
 
-  // --- logout: the session must stop working immediately --------------------
+
   const logoutRes = await request('POST', AUTH_LOGOUT_PATH, {});
   const clearedSession = cookieFor(logoutRes.setCookies, SESSION_COOKIE);
   record('server: POST /api/auth/logout returns 200', logoutRes.status === 200, `status=${logoutRes.status}`);
@@ -1266,8 +1276,8 @@ async function serverChecks() {
   record('server: next API request after logout returns 401', afterLogout.status === 401,
     `status=${afterLogout.status}`);
 
-  // Lockout is optional in this harness: it runs last, on one throwaway device,
-  // so a strict or a lenient rate limiter cannot break earlier checks.
+
+
   const lockoutDevice = randomUUID();
   const lockoutStatuses = [];
   for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -1294,11 +1304,11 @@ async function serverChecks() {
   };
 }
 
-// --- main -------------------------------------------------------------------
+
 
 async function main() {
-  // Account usage talks to the network and may read the OS keychain. Keep the
-  // suite deterministic; the collector still has to return a valid snapshot.
+
+
   process.env.HARBOR_FREEBUFF_ACCOUNT = 'off';
   console.log(`Harbor smoke test - node ${process.version} - ${new Date().toISOString()}`);
   const syntax = syntaxChecks();
@@ -1388,6 +1398,6 @@ process.on('SIGINT', async () => {
   process.exit(130);
 });
 
-// Exported so tests/ can exercise the cookie jar and shape validator without
-// starting a server.
+
+
 export { validateSnapshot, createCookieJar, parseSetCookie };

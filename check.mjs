@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Harbor project checker. Zero dependencies; never starts the dashboard server.
+
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -7,11 +7,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const COLLECTORS = ['codex', 'claude', 'opencode', 'deepai', 'freebuff', 'copilot'];
+const COLLECTORS = ['codex', 'claude', 'opencode', 'deepai', 'freebuff'];
 const REQUIRED = [
   'server.mjs',
   'catalog.mjs',
   'detect.mjs',
+  'usage-sources.mjs',
+  'updater.mjs',
+  'mcp.mjs',
   ...COLLECTORS.map((id) => `collectors/${id}.mjs`),
 ];
 const SKIP_DIRS = new Set(['node_modules', 'data']);
@@ -134,7 +137,7 @@ function validateTokens(tokens, name, problems) {
   }
 
   const walk = (value, path) => {
-    if (value === null) return; // unavailable counts are allowed
+    if (value === null) return;
     if (typeof value === 'number') {
       if (!Number.isFinite(value) || value < 0) {
         problems.push(`${name}: ${path} must be a non-negative number or null`);
@@ -184,9 +187,9 @@ function validateCollector(result, id, name) {
   return problems;
 }
 
-// Freebuff account usage is an optional extension of the normal snapshot. The
-// collector must still return a usable provider object when the feature is off
-// or the account endpoint is unreachable, so never require the field itself.
+
+
+
 function validateFreebuffAccountUsage(value, name) {
   const problems = [];
   if (value === undefined || value === null) return problems;
@@ -288,7 +291,7 @@ function validateCatalog(catalog, name) {
     if (typeof model.id !== 'string' || model.id.trim() === '') {
       problems.push(`catalog: models[${index}].id must be a non-empty string`);
     } else {
-      // Model ids are provider-scoped (for example DeepAI and Codex can both list gpt-6-luna).
+
       const scoped = `${model.provider || ''}::${model.id}`;
       if (modelIds.has(scoped)) {
         problems.push(`catalog: duplicate model id "${model.id}" for provider "${model.provider}"`);
@@ -486,6 +489,13 @@ async function checkConnectionStore() {
       && missingUrlTest.ok === false && /base url/i.test(missingUrlTest.message);
     report(customKnownOk, customKnownOk ? 'lists custom metadata and reports a missing test URL' : 'custom provider metadata/test failed');
 
+    const keyless = await mod.saveConnection({ name: 'Check Keyless', protocol: 'anthropic', baseUrl: 'http://127.0.0.1:10' });
+    const keylessRow = (await mod.getConnections()).find((row) => row.id === keyless.id);
+    const keylessOk = keylessRow?.configured === true && keylessRow?.protocol === 'anthropic'
+      && !keylessRow?.maskedKey && keyless?.protocol === 'anthropic';
+    report(keylessOk, keylessOk ? 'custom providers accept the Anthropic SDK with no API key' : 'keyless custom provider failed');
+
+    await mod.deleteConnection(keyless.id);
     await mod.deleteConnection(added.id);
     await mod.deleteConnection('claude');
     const persistedAfterDelete = JSON.parse(readFileSync(storePath, 'utf8'));

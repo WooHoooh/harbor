@@ -2,6 +2,7 @@ import { createDecipheriv, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { detectInstalledProviders } from './detect.mjs';
 import { envPath, homePath } from './paths.mjs';
+import { USAGE_SOURCES } from './usage-sources.mjs';
 
 const CODEX_CACHE = envPath('HARBOR_CODEX_MODELS_CACHE', homePath('.codex', 'models_cache.json'));
 const DEEPAI_MODELS_JSON = envPath(
@@ -14,7 +15,6 @@ const DEEPAI_CATALOG_BIN = envPath(
 );
 
 const LOGOS = {
-  copilot: '/icons/copilot.svg',
   codex: '/icons/codex.svg',
   freebuff: '/icons/freebuff.svg',
   opencode: '/icons/opencode.svg',
@@ -22,9 +22,9 @@ const LOGOS = {
   claude: '/icons/claude.svg',
 };
 
-// Claude is conditional: it is only listed when Claude usage data or a saved
-// Claude connection exists. All other rows are shown only when detected.
-const ALL_PROVIDERS = [
+
+
+const CORE_PROVIDERS = [
   {
     id: 'codex',
     name: 'Codex',
@@ -98,24 +98,6 @@ const ALL_PROVIDERS = [
     },
   },
   {
-    id: 'copilot',
-    name: 'Copilot',
-    shortName: 'Copilot',
-    color: '#6E7681',
-    accent: '#C9D1D9',
-    tagline: 'GitHub Copilot CLI usage from local sessions.',
-    description: 'GitHub Copilot coding sessions, read from local Copilot CLI event logs and cross-checked with ccusage.',
-    logo: LOGOS.copilot,
-    mode: 'local',
-    connect: {
-      mode: 'local',
-      label: 'Detect Copilot',
-      keyPlaceholder: '',
-      baseUrlPlaceholder: '',
-      help: 'Copilot is detected from local CLI session events. No API key is stored here.',
-    },
-  },
-  {
     id: 'claude',
     name: 'Claude',
     shortName: 'Claude',
@@ -135,10 +117,41 @@ const ALL_PROVIDERS = [
   },
 ];
 
+const CORE_IDS = new Set(CORE_PROVIDERS.map((provider) => provider.id));
+const SOURCE_COLORS = ['#6E7681', '#4F8A8B', '#7C6FA0', '#8A6B4A', '#3F7A5C', '#9A5B6B'];
+
+function genericProvider(source, index) {
+  const color = SOURCE_COLORS[index % SOURCE_COLORS.length];
+  return {
+    id: source.id,
+    name: source.name,
+    shortName: source.name,
+    color,
+    accent: '#C9D1D9',
+    tagline: `${source.name} usage from local session files.`,
+    description: `${source.name} local usage data discovered from the paths documented by the ccusage adapters and tokscale.`,
+    logo: null,
+    mode: 'local',
+    connect: {
+      mode: 'local',
+      label: `Detect ${source.name}`,
+      keyPlaceholder: '',
+      baseUrlPlaceholder: '',
+      help: `${source.name} is detected from its local usage files. No API key is stored here.`,
+    },
+  };
+}
+
+
+
+
+const ALL_PROVIDERS = [
+  ...CORE_PROVIDERS,
+  ...USAGE_SOURCES.filter((source) => !CORE_IDS.has(source.id)).map(genericProvider),
+];
+
 const PROVIDER_ALIASES = new Map([
   [providerKey('deepai-deepseek'), 'deepai'],
-  [providerKey('github-copilot'), 'copilot'],
-  [providerKey('githubcopilot'), 'copilot'],
 ]);
 
 function providerKey(value) {
@@ -225,9 +238,9 @@ function freebuffModel(row) {
   };
 }
 
-// Current Freebuff model catalog. Keys and efforts match the live catalog the
-// installed Freebuff CLI uses; the key is what selectModel reads in settings.
-// Models without configurable efforts publish one fixed reasoning level.
+
+
+
 const FREEBUFF_SPECS = [
   ['deepseek/deepseek-v4-flash-fast', 'DeepSeek V4.1 Flash Fast', { key: 'm-096e75164d', contextWindow: 1048576, efforts: ['minimal', 'low', 'high', 'max'], defaultEffort: 'low', notes: 'Fastest · Freebuff default.' }],
   ['deepseek/deepseek-v4-flash', 'DeepSeek V4.1 Flash', { key: 'm-8db1ccbba6', contextWindow: 1048576, efforts: ['minimal', 'low', 'high'], defaultEffort: 'low', notes: 'Steady speed.' }],
@@ -310,7 +323,7 @@ function readDeepAiPiModels() {
     const models = parsed && parsed.providers && parsed.providers.deepai && parsed.providers.deepai.models;
     if (Array.isArray(models) && models.length) return models;
   } catch {
-    // Fall through to the sealed catalog or the built-in fallback list.
+
   }
   return [];
 }
@@ -326,14 +339,14 @@ function readDeepAiSealedCatalog() {
       decipher.setAuthTag(bytes.subarray(16, 32));
       const plain = Buffer.concat([decipher.update(bytes.subarray(32)), decipher.final()]);
       const inner = plain.subarray(0, 4).toString('latin1');
-      if (inner === 'DAS2' || inner === 'DAS3') return []; // OS keychain sealed
+      if (inner === 'DAS2' || inner === 'DAS3') return [];
       parsed = JSON.parse(plain.toString('utf8'));
     } else if (tag !== 'DAS2' && tag !== 'DAS3') {
       parsed = JSON.parse(bytes.toString('utf8'));
     }
     if (parsed && Array.isArray(parsed.models)) return parsed.models;
   } catch {
-    // The sealed cache may be absent or locked to the OS keychain.
+
   }
   return [];
 }
@@ -407,12 +420,12 @@ function fixedModels(specs, provider, defaults) {
   }));
 }
 
-/**
- * Return the catalog for the providers that are actually available.
- * options.detected: iterable of provider ids (from local detection + ccusage).
- * options.include: extra provider ids to include (e.g. saved connections).
- * options.all: include every known provider regardless of detection.
- */
+
+
+
+
+
+
 export function getCatalog(options = {}) {
   let active;
   if (options.all === true) {

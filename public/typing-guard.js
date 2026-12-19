@@ -1,38 +1,38 @@
-/* Harbor typing guard
- * Keeps in-progress typing alive while Harbor rebuilds the current view.
- *
- * Browser:
- *   <script src="typing-guard.js"></script>
- *   window.HarborTypingGuard.capture(document)
- *
- * CommonJS:
- *   const typingGuard = require("./public/typing-guard.js");
- *
- * The stats poll replaces #content wholesale. Without a guard the focused field
- * is removed from the document, the browser drops focus to <body>, and the
- * caret, selection and any text that only lived in the DOM are lost mid-word.
- *
- * isEditing(doc)
- *   True while the user's focus sits in a text-entry control (textarea, a
- *   text-like input, or a contenteditable element).
- *
- * capture(doc)
- *   Returns a snapshot of the focused text control or null:
- *   { path, key, value, edited, start, end, direction, scrollTop, scrollLeft }.
- *   `path` is a selector that finds the same control after the view is rebuilt;
- *   `key` holds field attributes used as a fallback when the path is gone.
- *
- * restore(snapshot, doc)
- *   Finds the same control in the rebuilt DOM, puts focus and the caret back
- *   and, when the user actually edited the field, restores the text too. Returns
- *   true when a control was found. Restoring the text only for edited fields
- *   avoids overwriting a value the server refreshed while the field was merely
- *   focused.
- *
- * install(doc)
- *   Starts recording edited fields. Called automatically in the browser and safe
- *   to call more than once.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 (function (root, factory) {
   "use strict";
 
@@ -185,8 +185,8 @@
     }
     if (direct.length) return direct[0];
 
-    // No unique field attribute: walk up to body (or the nearest uniquely named
-    // ancestor such as #content) and describe the position with :nth-of-type.
+
+
     var parts = [];
     var current = node;
     var depth = 0;
@@ -310,9 +310,9 @@
     };
   }
 
-  // Do not steal focus from a control the rebuild deliberately focused. A
-  // removed field leaves activeElement on body (or on the detached node), which
-  // is the case the guard exists for.
+
+
+
   function canTakeFocus(doc, node) {
     var active = doc.activeElement;
     if (!active || active === doc.body || active === doc.documentElement) return true;
@@ -354,7 +354,7 @@
       try {
         node.setSelectionRange(start, end, snapshot.direction);
       } catch (error3) {
-        /* Some input types do not support a selection range. */
+
       }
     }
     if (snapshot.scrollTop !== null && typeof node.scrollTop === "number") node.scrollTop = snapshot.scrollTop;

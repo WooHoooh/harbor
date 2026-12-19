@@ -1,26 +1,26 @@
-// collectors/deepai-usage.mjs - token usage from DeepAI Code's local transcripts.
-//
-// Node built-ins only. zstd is handled with node:zlib (Node >= 23.8); when that
-// is unavailable the scan falls back to a zstd.exe on PATH or in the bundled
-// git install, and finally skips compressed sessions with an honest note
-// instead of guessing.
-//
-// Two transcript stores live under the DeepAI userdata root:
-//   pi/deepai/sessions/**/*.jsonl           pi-driven sessions (plain JSONL)
-//   dsh/sessions/**/session.v4.jsonl.zstd   dsh-driven sessions (zstd JSONL)
-// They are separate sessions, so their usage never overlaps. pi compacted
-// sessions are new files that replay their predecessor's messages, so pi usage
-// records are deduplicated globally across all pi files by record identity
-// (record id + responseId + timestamp), matching ccusage's pi total exactly.
-// Compaction summary events are counted in the session's compaction counter
-// but their tokens are not added, again matching ccusage. DSH is deduplicated
-// within each file (no cross-file duplicates exist in DSH).
-//
-// Every usage record is one billed model request, so totals are summed per
-// record, never taken from a cumulative snapshot. Reasoning is split out of
-// output so input + output + reasoning + cacheRead + cacheWrite = total.
-// DSH's `totalTokens` includes cache reads; that is the definition Harbor
-// displays.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,8 +33,8 @@ export const DEFAULTS = Object.freeze({
   dshDir: envPath('HARBOR_DEEPAI_DSH_DIR', homePath('.deepai-code', 'userdata', 'deepai', 'dsh', 'sessions')),
 });
 
-// A store with more files than this is never trusted from a cached listing
-// alone; every file is stat()ed on each pass.
+
+
 const MAX_TRUSTED_FILES = 5000;
 const MAX_DECOMPRESSED_BYTES = 1024 * 1024 * 1024;
 
@@ -122,8 +122,8 @@ function countUsage(session, usage, model, ts) {
   }
 }
 
-// Walk a transcript store. Symlinked directories are not followed, so a loop
-// can never turn the scan into an infinite one.
+
+
 export function walkFiles(root, match) {
   const found = [];
   const stack = [root];
@@ -148,11 +148,11 @@ export function walkFiles(root, match) {
   return found;
 }
 
-/* ------------------------------------------------------------------- pi ----- */
 
-// pi `message.usage`: { input, output, cacheRead, cacheWrite, reasoning, totalTokens }.
-// pi totalTokens counts output (which already contains reasoning) plus input
-// and cache; split reasoning out of output so the buckets stay additive.
+
+
+
+
 function piUsage(usage) {
   if (!usage || typeof usage !== 'object') return null;
   const input = number(usage.input ?? usage.inputTokens);
@@ -165,11 +165,11 @@ function piUsage(usage) {
   return total ? { input, output, reasoning, cacheRead, cacheWrite, total } : null;
 }
 
-/**
- * Read one pi session file into metadata plus its raw usage records. Records
- * carry identity keys that do not include the file name, so scanUsage can
- * collapse replayed history across compacted session files.
- */
+
+
+
+
+
 export function parsePiRawFile(file) {
   const raw = {
     id: path.basename(file, '.jsonl'),
@@ -235,9 +235,9 @@ export function parsePiRawFile(file) {
         ? message.model.trim()
         : lastModel || 'unknown';
       if (model !== 'unknown') lastModel = model;
-      // Every pi assistant entry has a record id, a responseId and a timestamp.
-      // Replayed copies in compacted sessions repeat the same tuple, so the key
-      // is intentionally global instead of file-scoped.
+
+
+
       raw.records.push({
         kind: 'assistant',
         key: `a|${record.id ?? ''}|${message.responseId ?? ''}|${record.timestamp || ''}`,
@@ -272,8 +272,8 @@ function aggregatePiRaw(raw, seen) {
     if (seen.has(record.key)) continue;
     seen.add(record.key);
     if (record.kind === 'compaction') {
-      // Compaction summaries are counted but their tokens are not added, so
-      // the pi total stays identical to ccusage.
+
+
       session.compactions += 1;
       continue;
     }
@@ -284,11 +284,11 @@ function aggregatePiRaw(raw, seen) {
   return session;
 }
 
-/**
- * Parse one pi session file. Returns session totals, per-model totals and
- * wall-clock bounds. Pass a shared `seen` Set when parsing several files to
- * deduplicate replayed history across compacted sessions.
- */
+
+
+
+
+
 export function parsePiFile(file, seen) {
   if (!seen) seen = new Set();
   const raw = parsePiRawFile(file);
@@ -300,9 +300,9 @@ export function parsePiFile(file, seen) {
   return aggregatePiRaw(raw, seen);
 }
 
-/* ----------------------------------------------------------------- dsh ----- */
 
-// dsh `data.usage`: { inputTokens, outputTokens, totalTokens, cacheReadTokens }.
+
+
 function dshUsage(usage) {
   if (!usage || typeof usage !== 'object') return null;
   const input = number(usage.inputTokens ?? usage.input);
@@ -325,17 +325,17 @@ function findZstdBinary() {
     try {
       if (fs.statSync(candidate).isFile()) return candidate;
     } catch {
-      // Not installed here.
+
     }
   }
   return null;
 }
 
-/**
- * Build a reader for `session.v4.jsonl.zstd`. Prefers node:zlib; falls back to
- * a zstd.exe from the bundled git install. Returns null when neither exists so
- * the caller can report dsh sessions as skipped rather than as zero.
- */
+
+
+
+
+
 export function makeZstdReader() {
   if (typeof zlib.zstdDecompressSync === 'function') {
     return (file) => zlib.zstdDecompressSync(fs.readFileSync(file), { maxOutputLength: MAX_DECOMPRESSED_BYTES }).toString('utf8');
@@ -356,7 +356,7 @@ export function makeZstdReader() {
   };
 }
 
-/** Parse one decompressed dsh session. */
+
 export function parseDshText(text, file, seen = new Set()) {
   const folderId = path.basename(path.dirname(file));
   const session = emptySession(folderId || path.basename(file, '.zstd'), 'dsh session');
@@ -408,8 +408,8 @@ export function parseDshText(text, file, seen = new Set()) {
     if (!usage) continue;
     if (lastEffort) session.effort = lastEffort;
 
-    // Within one file a (seq, time, token tuple) is one assistant step; the key
-    // is scoped to the file so separate sessions never collide.
+
+
     const seq = typeof record.seq === 'number' ? record.seq : -1;
     const key = `${file}|${seq}|${ts || ''}|${usage.total}|${usage.input}|${usage.output}|${usage.cacheRead}`;
     if (seen.has(key)) continue;
@@ -422,16 +422,16 @@ export function parseDshText(text, file, seen = new Set()) {
   return session;
 }
 
-/* --------------------------------------------------------------- cache ----- */
 
-// file path -> { size, mtimeMs, ino, session } plus the last directory listing
-// per store. A pass over ~330 MB of transcripts costs one stat() per file;
-// unchanged files are served from memory. Keep one cache per process.
+
+
+
+
 export function createScannerCache() {
   return { files: new Map(), listings: new Map(), scannedAt: null };
 }
 
-/* ------------------------------------------------------------- public ----- */
+
 
 function lookup(source, key) {
   if (!source) return null;
@@ -453,20 +453,20 @@ function sessionRow(session) {
     compactions: session.compactions,
     startedAt: iso(session.startedTs || session.createdTs),
     updatedAt: iso(session.updatedTs),
-    // Only the local transcript name; raw transcripts never leave the collector.
+
     file: session.file,
   };
 }
 
-/**
- * Scan both transcript stores for real token usage.
- *
- * piTimes / piTitles: optional Map or (id) => value, looked up with a pi session
- *   id, to borrow the app thread's wall-clock start and title.
- * zstd: override the decompressor (tests). `null` forces the unavailable path.
- *
- * Returns { stores, totals, byModel, sessions, errors, notes, hasZstd, cache }.
- */
+
+
+
+
+
+
+
+
+
 export async function scanUsage({
   cache = createScannerCache(),
   piDir = DEFAULTS.piDir,
@@ -511,7 +511,7 @@ export async function scanUsage({
     try {
       isDir = fs.statSync(dir).isDirectory();
     } catch {
-      // Missing directory: nothing to count.
+
     }
     if (!isDir) continue;
 
@@ -520,8 +520,8 @@ export async function scanUsage({
       : walkFiles(dir, (name) => name === 'session.v4.jsonl.zstd');
     store.files = files.length;
 
-    // Every file is checked by size + mtime so appended transcripts never
-    // reuse a stale cached session.
+
+
     const parsedSessions = [];
     for (const file of files) {
       const label = `${path.basename(path.dirname(file))}/${path.basename(file)}`;
@@ -574,8 +574,8 @@ export async function scanUsage({
     }
 
     if (id === 'pi') {
-      // pi sessions are sorted by path, so the canonical earliest transcript
-      // keeps replayed records and later compacted copies collapse into it.
+
+
       const seenPi = new Set();
       const aggregated = [];
       for (const raw of parsedSessions) {
@@ -608,9 +608,9 @@ export async function scanUsage({
         store.byModel.set(model, merged);
       }
       sessions.push(sessionRow(session));
-      // Daily buckets from real record timestamps. Any record without a usable
-      // timestamp falls back to the session's last activity date so the daily
-      // series always sums to the session total.
+
+
+
       let dayTotal = 0;
       for (const [day, bucket] of session.byDay) {
         const merged = byDay.get(day) || zeroTokens();

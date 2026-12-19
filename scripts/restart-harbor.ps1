@@ -1,19 +1,19 @@
-# Restart Harbor on Windows: stop only the node processes that run server.mjs
-# and listen on Harbor's port, then start Harbor again (LAN mode by default).
-#
-#   restart-lan.cmd                      double-click-friendly wrapper (LAN mode, port 5573)
-#   .\scripts\restart-harbor.ps1         same, LAN mode (0.0.0.0)
-#   .\scripts\restart-harbor.ps1 -Local  loopback only (127.0.0.1)
-#   .\scripts\restart-harbor.ps1 -Port 5580
-#   .\scripts\restart-harbor.ps1 -WhatIf list what would be stopped, change nothing
-#
-# Safety rules: only processes whose executable is node.exe and whose command
-# line runs this project's server.mjs (full path, or a relative server.mjs
-# from the project folder) are stopped, and only when they own a listening
-# socket on the chosen port. Names such as unrelated-server.mjs never match.
-# Nothing else is touched. If anything listening on the port is not a Harbor
-# node server.mjs process, nothing is stopped at all.
-# The script is ASCII only so Windows PowerShell 5.1 reads it correctly.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 [CmdletBinding()]
 param(
@@ -51,7 +51,7 @@ function Get-Listeners([int]$p) {
       }
       return @()
     } catch {
-      # Older systems without the cmdlet fall through to netstat.
+
     }
   }
   $found = @()
@@ -83,11 +83,11 @@ function Split-CommandLine([string]$line) {
 }
 
 function Get-HarborPid([int]$p) {
-  # Returns the node.exe pid running this project's server.mjs for this
-  # listener, 'other' when the listener is some other program, or $null when
-  # the process is gone. The script argument must be server.mjs itself: an
-  # absolute path equal to $serverPath, or a relative server.mjs (old and
-  # double-clicked windows start it as "node server.mjs" from this folder).
+
+
+
+
+
   $proc = Get-Process -Id $p -ErrorAction SilentlyContinue
   if (-not $proc) { return $null }
   $name = ([string]$proc.ProcessName).ToLowerInvariant()
@@ -155,8 +155,8 @@ foreach ($pidValue in $stale) {
     continue
   }
   try {
-    # Force is used from the first attempt: a console node process has no window
-    # for CloseMainWindow, so this is the same stop, just unconditional.
+
+
     Stop-Process -Id $pidValue -Force -ErrorAction Stop
     Write-Host "Stopped Harbor pid $pidValue (started $started)."
   } catch {
@@ -168,8 +168,8 @@ if ($stale.Count -eq 0) {
   Write-Host "No running Harbor found on port $Port."
 }
 
-# Wait for the port to be released so the new server does not trip its own
-# preflight check against the instance that is still shutting down.
+
+
 if ($dryRun) {
   Write-Host "What if: would now start $serverPath with HARBOR_PORT=$Port."
   exit 0

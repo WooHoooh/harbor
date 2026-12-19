@@ -12,10 +12,10 @@ const source = readFileSync(jsPath, "utf8");
 const require = createRequire(import.meta.url);
 const guard = require(jsPath);
 
-// ---------------------------------------------------------------------------
-// Tiny DOM. Only the parts the guard touches: element tree, attributes,
-// activeElement, focus, selection and the selectors pathFor() generates.
-// ---------------------------------------------------------------------------
+
+
+
+
 
 class FakeNode {
   constructor(tag, props = {}) {
@@ -195,7 +195,7 @@ function mount(doc, ...nodes) {
   return nodes;
 }
 
-// ---------------------------------------------------------------------------
+
 
 test("typing-guard.js parses", () => {
   const result = spawnSync(process.execPath, ["--check", jsPath], { encoding: "utf8" });
@@ -274,7 +274,7 @@ test("a stats rebuild restores typed text, focus, caret and scroll", () => {
   assert.equal(snapshot.edited, true);
   assert.equal(snapshot.path, "#modelSearch");
 
-  // The stats poll replaced #content: the old field is gone and focus fell to body.
+
   doc.body.removeChildren();
   doc.activeElement = doc.body;
   const after = new FakeNode("input", { id: "modelSearch", type: "search", value: "" });
@@ -322,7 +322,7 @@ test("restore falls back to field attributes when the selector path changed", ()
   const snapshot = guard.capture(doc);
   assert.equal(snapshot.key.ariaLabel, "API key");
 
-  // Rebuilt with a different shape: the old path no longer resolves.
+
   doc.body.removeChildren();
   doc.activeElement = doc.body;
   const section = new FakeNode("section");

@@ -1,6 +1,6 @@
-/* Harbor polish: chat title rename, chat actions menu, chat zoom and music widget.
-   Every accent color comes from the current theme's CSS variables so the
-   additions change with the selected palette. */
+
+
+
 
 :root {
   --polish-accent-border: color-mix(in srgb, var(--accent) 42%, var(--line));
@@ -8,9 +8,9 @@
   --polish-accent-glow: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-/* --------------------------------------------------------------------------
-   Chat title rename
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-title-row {
   display: flex;
@@ -78,9 +78,9 @@
   box-shadow: 0 0 0 3px var(--polish-accent-soft);
 }
 
-/* --------------------------------------------------------------------------
-   Chat messages: zoom, focus, and the right-click actions menu
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-messages {
   outline: none;
@@ -299,9 +299,9 @@
   background: color-mix(in srgb, var(--accent) 22%, var(--line));
 }
 
-/* --------------------------------------------------------------------------
-   Now-playing widget
-   -------------------------------------------------------------------------- */
+
+
+
 
 .music-widget {
   position: fixed;
@@ -361,7 +361,6 @@
   color: var(--text-3);
   font: 600 10.5px/1 var(--sans, sans-serif);
   letter-spacing: .055em;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -664,13 +663,13 @@
   color: var(--text-2);
 }
 
-/* Keep the widget out of the PIN screen. */
+
 html.harbor-locked .music-widget,
 html.harbor-locked .chat-context-menu {
   display: none !important;
 }
 
-/* Active chats lift the widget above the composer; chat home keeps the normal corner. */
+
 @media (min-width: 981px) {
   body:has(.chat-layout) .music-widget {
     right: 22px;

@@ -123,7 +123,7 @@ function readSessionMetadata(db, tables) {
         });
       }
     } catch {
-      // The table may exist with an older schema; message rows remain authoritative.
+
     }
   };
 

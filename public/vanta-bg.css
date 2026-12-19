@@ -1,14 +1,14 @@
-/* Harbor background — static dot field behind the Vanta.js canvas.
- *
- * Stacking contract:
- *   #vantaBg is the first child of <body>, fixed, z-index 0, pointer-events none.
- *   .app is lifted into its own stacking context at z-index 1 so every part of the
- *   page (text, cards, controls) paints above the background layers. Widgets and
- *   overlays outside .app use z-index 60 or higher. Do not lower .app or the layers.
- *
- * The layer is painted by the body background (#080808) underneath; the canvas clears
- * transparent so the CSS dot field shows through until the first WebGL frame.
- */
+
+
+
+
+
+
+
+
+
+
+
 
 #vantaBg.vanta-bg {
   position: fixed;
@@ -20,8 +20,8 @@
   contain: strict;
 }
 
-/* The whole app shell stays above both fixed background layers (#vantaBg,
-   #audioBg). The canvases still show through transparent areas behind it. */
+
+
 body > .app {
   position: relative;
   z-index: 1;
@@ -43,8 +43,8 @@ body > .app {
   --vanta-fallback-dot: rgba(0, 0, 0, 0.2);
 }
 
-/* A live canvas replaces the static field; keep a faint dot layer underneath so early
-   frames or a context loss never show a bare background. */
+
+
 #vantaBg.is-running .vanta-bg-fallback {
   opacity: 0.35;
 }
@@ -64,7 +64,7 @@ body > .app {
   }
 }
 
-/* Phones: slightly denser dots so the field reads at 390px. */
+
 @media (max-width: 599px) {
   #vantaBg .vanta-bg-fallback {
     background-size: 22px 22px;

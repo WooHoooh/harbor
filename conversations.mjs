@@ -1,7 +1,7 @@
-// conversations.mjs - read-only conversation data and browser chat for Harbor.
-// Reads DeepAI Code's local SQLite projections and Freebuff CLI chat folders.
-// Node built-ins only. Never exposes credentials. Sends messages only when the
-// local user presses Send in Harbor.
+
+
+
+
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,8 +64,8 @@ function sanitizeAttachmentName(value) {
   return /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(base) ? 'file-' + base : base;
 }
 
-// Save an uploaded chat file under data/uploads and return its safe id. The
-// id is a basename only; resolveChatAttachments rejects paths and '..'.
+
+
 export function storeChatAttachment(input) {
   const source = input && typeof input === 'object' ? input : {};
   const data = Buffer.isBuffer(source.data) ? source.data : Buffer.from(source.data || []);
@@ -117,9 +117,9 @@ function withAttachmentNote(message, files) {
   return `${intro}Attached files saved by Harbor (read them from these local paths):\n${lines.join('\n')}`;
 }
 
-// A user prompt stays "running" only while there is fresh evidence the turn is
-// alive. Launch registry timestamps are written when a prompt is sent, so they
-// go stale; a terminal reply or an old prompt always wins over registry state.
+
+
+
 const ACTIVE_WINDOW_MS = 60 * 60 * 1000;
 const EMPTY_WINDOW_MS = 10 * 60 * 1000;
 const FUTURE_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
@@ -158,9 +158,9 @@ const FREEBUFF_MODEL_LABELS = {
   'deepseek/deepseek-v4-pro': 'DeepSeek V4 Pro',
 };
 
-// Freebuff model identity comes from the local model catalog (catalog.mjs), not
-// from the short list above: every catalog id is a valid Harbor chat model and
-// the catalog's own effort list decides which reasoning levels are legal.
+
+
+
 let freebuffCatalogCache = null;
 
 function freebuffCatalogModels() {
@@ -192,8 +192,8 @@ function freebuffFallbackName(id) {
   return name || id;
 }
 
-// Resolve a Freebuff model id (or an exact catalog display name) to its catalog
-// row. Unknown ids are rejected with the real reason; nothing is guessed.
+
+
 export function resolveFreebuffModel(raw) {
   const id = text(raw, 160);
   if (!id) return { ok: false, error: 'Choose a Freebuff model.' };
@@ -218,8 +218,8 @@ export function resolveFreebuffModel(raw) {
   return { ok: true, model };
 }
 
-// An effort is legal only when the catalog publishes it for that model. An empty
-// effort falls back to the model default so Harbor never invents a level.
+
+
 export function resolveFreebuffEffort(model, raw) {
   if (!model || typeof model !== 'object' || typeof model.id !== 'string' || !model.id) {
     return { ok: false, error: 'Choose a Freebuff model first.' };
@@ -350,7 +350,7 @@ function toolInputSummary(toolName, input) {
   try { return collapse(JSON.stringify(input), 260); } catch { return ''; }
 }
 
-/* ------------------------------------------------------------------ DeepAI -- */
+
 
 let deepAiCatalogLabels = null;
 
@@ -367,7 +367,7 @@ function deepAiModelLabel(id) {
         const name = text(model.name || model.label, 160);
         if (name) deepAiCatalogLabels.set(String(model.id), name);
       }
-    } catch { /* catalog labels are optional */ }
+    } catch {   }
   }
   return deepAiCatalogLabels.get(key) || key;
 }
@@ -379,7 +379,7 @@ function deepAiModel(raw) {
       const parsed = JSON.parse(value);
       if (Array.isArray(parsed) && parsed.length) value = String(parsed[parsed.length - 1]);
     } catch {
-      // Keep the raw value.
+
     }
   }
   if (value.startsWith('deepai/')) value = value.slice('deepai/'.length);
@@ -402,7 +402,7 @@ async function withDeepAiDb(fn) {
       if (attempt < 2) await sleep(70);
     } finally {
       if (db) {
-        try { db.close(); } catch { /* ignore */ }
+        try { db.close(); } catch {   }
       }
     }
   }
@@ -447,8 +447,8 @@ function registryIsRecent(entry, nowMs, windowMs) {
   return age >= -FUTURE_CLOCK_TOLERANCE_MS && age <= windowMs;
 }
 
-// The launch registry is an array of thread entries. Also tolerate an object
-// map or a { threads: [...] } wrapper so old/new helper versions keep working.
+
+
 function deepAiRegistry() {
   const parsed = readJson(DEEPAI_THREADS_PATH, []);
   const entries = new Map();
@@ -482,12 +482,12 @@ function deepAiRegistry() {
   return entries;
 }
 
-// One status rule for DeepAI and Freebuff. A live stream or fresh active turn
-// item wins, and DeepAI's latest run row keeps a turn running between steps
-// (an intermediate assistant note does not finish it). A newest failed error
-// is reported as error; otherwise the latest real message decides the turn: a
-// finished assistant reply wins over any stale launch-registry entry, and a
-// trailing user prompt stays running only with fresh live evidence.
+
+
+
+
+
+
 function conversationTurnStatus(options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const latestMessage = options.latestMessage || null;
@@ -504,14 +504,14 @@ function conversationTurnStatus(options = {}) {
   const assistantMs = latestAssistant ? (timestampMs(latestAssistant.updatedAt) || timestampMs(latestAssistant.createdAt)) : 0;
   const activeItemAfterReply = itemActive && (!assistantMs || !itemMs || itemMs >= assistantMs);
 
-  // A live stream is authoritative.
+
   if (latestAssistant && latestAssistant.streaming === true) return 'running';
   if (latestMessage && latestMessage.streaming === true) return 'running';
-  // A turn (tool call, checkpoint, new assistant item) can still be live after
-  // the last stored assistant message.
+
+
   if (activeItemAfterReply) return 'running';
 
-  // The latest turn failed and no newer assistant reply arrived.
+
   const latestError = options.latestError || null;
   const errorMs = latestError ? timestampMs(latestError.at) : 0;
   if (latestError && latestError.message && errorMs
@@ -520,11 +520,11 @@ function conversationTurnStatus(options = {}) {
     return 'error';
   }
 
-  // DeepAI's latest run can still be going between steps: the model writes an
-  // intermediate assistant note, then runs more tools. The run row decides
-  // while it is active, but only when it belongs to the newest turn (or
-  // started after the newest message) and recent activity exists, so a
-  // "running" row left behind by a crash cannot keep a chat live forever.
+
+
+
+
+
   const latestRun = options.latestRun || null;
   const runStatus = latestRun ? text(latestRun.status).toLowerCase() : '';
   if (runStatus && RUNNING.has(runStatus)) {
@@ -547,11 +547,11 @@ function conversationTurnStatus(options = {}) {
   }
 
   const role = text(latestMessage.role).toLowerCase();
-  // The latest assistant reply is terminal: no newer live item, no registry vote.
+
   if (role === 'assistant') return completed;
   if (role !== 'user') return completed;
 
-  // A trailing user prompt. It is only running while something is still live.
+
   if (options.terminalHint) return completed;
   if (itemTerminal && (!messageMs || !itemMs || itemMs >= messageMs)) return completed;
   if (messageMs && !isRecentTimestamp(messageMs, nowMs, activeWindowMs)) return completed;
@@ -574,8 +574,8 @@ function deepAiStatus(state = {}) {
   });
 }
 
-// Latest message, latest assistant reply, and latest turn item per thread.
-// Used by summaries, conversations, and live snapshots so all three agree.
+
+
 function deepAiStatusInputs(db, threadIds = null) {
   const out = new Map();
   const ids = Array.isArray(threadIds) ? threadIds.map((id) => String(id)).filter(Boolean) : null;
@@ -601,7 +601,7 @@ function deepAiStatusInputs(db, threadIds = null) {
       ) WHERE rn = 1
     `).all(...params);
     for (const row of rows) ensure(String(row.thread_id)).latestMessage = parseDeepAiMessage(row);
-  } catch { /* latest message is optional */ }
+  } catch {   }
   try {
     const rows = db.prepare(`
       SELECT thread_id, message_id, role, payload_json, created_at, updated_at, streaming
@@ -613,7 +613,7 @@ function deepAiStatusInputs(db, threadIds = null) {
       ) WHERE rn = 1
     `).all(...params);
     for (const row of rows) ensure(String(row.thread_id)).latestAssistant = parseDeepAiMessage(row);
-  } catch { /* latest assistant is optional */ }
+  } catch {   }
   try {
     const rows = db.prepare(`
       SELECT thread_id, turn_item_id, type, status, updated_at, payload_json
@@ -625,7 +625,7 @@ function deepAiStatusInputs(db, threadIds = null) {
       ) WHERE rn = 1
     `).all(...params);
     for (const row of rows) ensure(String(row.thread_id)).latestItem = parseDeepAiItem(row);
-  } catch { /* latest turn item is optional */ }
+  } catch {   }
   try {
     const rows = db.prepare(`
       SELECT thread_id, turn_item_id, type, status, updated_at, payload_json
@@ -637,7 +637,7 @@ function deepAiStatusInputs(db, threadIds = null) {
       ) WHERE rn = 1
     `).all(...params);
     for (const row of rows) ensure(String(row.thread_id)).latestError = parseDeepAiError(row);
-  } catch { /* latest error is optional */ }
+  } catch {   }
   try {
     const rows = db.prepare(`
       SELECT thread_id, run_id, ordinal, status, requested_at, completed_at, payload_json
@@ -657,7 +657,7 @@ function deepAiStatusInputs(db, threadIds = null) {
         completedAt: iso(row.completed_at || payload.completedAt),
       };
     }
-  } catch { /* latest run is optional */ }
+  } catch {   }
   return out;
 }
 
@@ -755,7 +755,7 @@ function deepAiRunModels(db, threadId) {
         if (key) out.set(key, entry);
       }
     }
-  } catch { /* per-run models are optional */ }
+  } catch {   }
   return out;
 }
 
@@ -777,7 +777,7 @@ function deepAiRunItems(db, threadId) {
       list.push(parseDeepAiItem(row));
       out.set(runId, list);
     }
-  } catch { /* per-run activity is optional */ }
+  } catch {   }
   return out;
 }
 
@@ -916,7 +916,7 @@ function deepAiSessionInfo(db, threadId, messages) {
   try {
     const row = db.prepare('SELECT COUNT(*) AS c FROM orchestration_v2_projection_runs WHERE thread_id = ?').get(threadId);
     info.runs = Number(row && row.c) || 0;
-  } catch { /* optional */ }
+  } catch {   }
   const commands = new Map();
   const skills = new Map();
   const tools = new Map();
@@ -958,7 +958,7 @@ function deepAiSessionInfo(db, threadId, messages) {
         }
       }
     }
-  } catch { /* optional */ }
+  } catch {   }
   info.turns = userTurns || info.runs;
   info.commands = counterList(commands);
   info.commandCount = commandTotal;
@@ -968,7 +968,7 @@ function deepAiSessionInfo(db, threadId, messages) {
   try {
     const checkpoint = db.prepare("SELECT COUNT(*) AS c FROM orchestration_v2_projection_turn_items WHERE thread_id = ? AND type = 'checkpoint'").get(threadId);
     info.checkpoints = Number(checkpoint && checkpoint.c) || 0;
-  } catch { /* optional */ }
+  } catch {   }
   try {
     const handoffs = db.prepare(`
       SELECT strategy, status, updated_at
@@ -982,7 +982,7 @@ function deepAiSessionInfo(db, threadId, messages) {
       at: iso(row.updated_at),
     }));
     info.compactionCount = info.compaction.length;
-  } catch { /* optional */ }
+  } catch {   }
   info.turnLimitReached = messages.some((message) => /run out of turns|message continue to keep going/i.test(message.text || ''));
   return info;
 }
@@ -1012,14 +1012,14 @@ async function deepAiSummaries() {
         ) WHERE rn = 1
       `).all();
       for (const row of latestRows) latest.set(row.thread_id, parseDeepAiMessage(row));
-    } catch { /* latest messages are optional */ }
+    } catch {   }
     const counts = new Map();
     try {
       const countRows = db.prepare(`
         SELECT thread_id, COUNT(*) AS c FROM orchestration_v2_projection_messages GROUP BY thread_id
       `).all();
       for (const row of countRows) counts.set(row.thread_id, Number(row.c) || 0);
-    } catch { /* counts are optional */ }
+    } catch {   }
     const activity = new Map();
     try {
       const activityRows = db.prepare(`
@@ -1032,7 +1032,7 @@ async function deepAiSummaries() {
         ) WHERE rn = 1
       `).all();
       for (const row of activityRows) activity.set(row.thread_id, parseDeepAiItem(row));
-    } catch { /* activity is optional */ }
+    } catch {   }
     const files = new Map();
     try {
       const fileRows = db.prepare(`
@@ -1047,7 +1047,7 @@ async function deepAiSummaries() {
         if (name && list.length < MAX_CHANGED_FILES && !list.includes(name)) list.push(name);
         files.set(row.thread_id, list);
       }
-    } catch { /* changed files are optional */ }
+    } catch {   }
     const statusInputs = deepAiStatusInputs(db);
     return { threads, latest, counts, activity, files, statusInputs };
   });
@@ -1093,9 +1093,9 @@ async function deepAiSummaries() {
       });
     }
   }
-  // Keep genuinely fresh registry threads visible even if the DB is temporarily
-  // locked. Old registry entries are not conversations; showing them as running
-  // forever is the stale-chat bug.
+
+
+
   for (const [threadId, registryEntry] of registry) {
     if (out.some((item) => item.id === threadId)) continue;
     const statusInput = (rows && rows.statusInputs.get(threadId)) || {};
@@ -1148,9 +1148,12 @@ async function deepAiConversation(id) {
         ORDER BY created_at DESC LIMIT ${MAX_MESSAGES}
       `).all(id);
       messages = rows.reverse().map(parseDeepAiMessage);
-    } catch { /* messages optional */ }
+    } catch {   }
     const runModels = deepAiRunModels(db, id);
     const runItems = deepAiRunItems(db, id);
+    const statusInput = deepAiStatusInputs(db, [id]).get(id) || {};
+    const latestRunId = statusInput.latestRun ? text(statusInput.latestRun.id, 240) : '';
+    const latestRunStatus = statusInput.latestRun ? text(statusInput.latestRun.status, 40).toLowerCase() : '';
     messages.forEach((message) => {
       if (message.role !== 'assistant' || !message.runId) return;
       const runModel = runModels.get(message.runId);
@@ -1179,7 +1182,7 @@ async function deepAiConversation(id) {
         entry.at = iso(payload.updatedAt || payload.completedAt || payload.startedAt || item.updated_at) || entry.at;
         reasoningByRun.set(runId, entry);
       }
-    } catch { /* reasoning items are optional */ }
+    } catch {   }
     try {
       const lastAssistantByRun = new Map();
       messages.forEach((message) => {
@@ -1222,6 +1225,7 @@ async function deepAiConversation(id) {
             existing.effort = runModel.effort;
           }
         } else {
+          if (!runId || runId !== latestRunId || !RUNNING.has(latestRunStatus)) continue;
           const runModel = runModels.get(runId);
           const at = (reasoning && reasoning.at) || (items.length ? items[items.length - 1].at : null) || null;
           insertRunMessage(messages, runId, {
@@ -1240,11 +1244,10 @@ async function deepAiConversation(id) {
           });
         }
       }
-    } catch { /* per-run items are optional */ }
+    } catch {   }
     const activityItems = deepAiActivity(db, id);
     const changedFiles = deepAiChangedFiles(db, id);
     const latest = deepAiLatestAssistant(db, id);
-    const statusInput = deepAiStatusInputs(db, [id]).get(id) || {};
     const sessionInfo = deepAiSessionInfo(db, id, messages);
     return { thread, messages, activityItems, changedFiles, latest, statusInput, sessionInfo };
   });
@@ -1267,18 +1270,25 @@ async function deepAiConversation(id) {
   const error = status === 'error' && latestError
     ? { title: latestError.title || 'Provider error', message: latestError.message, code: latestError.code || null, retryable: Boolean(latestError.retryable), at: latestError.at || null }
     : null;
-  if (RUNNING.has(status) && messages.length) {
-    let latestRunId = '';
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      if (messages[index].runId) { latestRunId = messages[index].runId; break; }
+  let activeRunId = '';
+  if (RUNNING.has(status) && statusInput.latestRun) {
+    const latestRunId = text(statusInput.latestRun.id, 240);
+    const latestRunStatus = text(statusInput.latestRun.status, 40).toLowerCase();
+    if (latestRunId && RUNNING.has(latestRunStatus)) activeRunId = latestRunId;
+  }
+  messages.forEach((message) => {
+    if (!message || message.role !== 'assistant') return;
+    if (!activeRunId || message.runId !== activeRunId) {
+      message.streaming = false;
+      message.thinkingLive = false;
     }
-    if (latestRunId) {
-      for (let index = messages.length - 1; index >= 0; index -= 1) {
-        const message = messages[index];
-        if (message.role === 'assistant' && message.runId === latestRunId) {
-          message.streaming = true;
-          break;
-        }
+  });
+  if (activeRunId) {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role === 'assistant' && message.runId === activeRunId) {
+        message.streaming = true;
+        break;
       }
     }
   }
@@ -1371,7 +1381,7 @@ async function deepAiLiveSnapshots(includeCompleted) {
   return includeCompleted ? snapshots : snapshots.filter((snapshot) => RUNNING.has(snapshot.status));
 }
 
-/* ---------------------------------------------------------------- Freebuff -- */
+
 
 const freebuffCache = new Map();
 
@@ -1447,13 +1457,13 @@ function freebuffChatStatus(chat, match, nowMs = Date.now()) {
     registry: match ? match.entry : null,
     latestError: chat && chat.error ? chat.error : null,
     terminalHint,
-    // Freebuff does not store per-message timestamps in chat-messages.json. The
-    // chat folder mtime is the live-write signal while a prompt is still running.
+
+
     activityFresh: Boolean(match) && isRecentTimestamp(chat.updatedAt, nowMs, ACTIVE_WINDOW_MS),
     nowMs,
   });
-  // Preserve the old error mapping for a failed registry turn with a trailing
-  // user prompt, but a saved assistant reply still reads as completed.
+
+
   if (!RUNNING.has(status) && terminalHint && match
       && (match.status === 'error' || match.status === 'failed')
       && (!latestMessage || text(latestMessage.role).toLowerCase() !== 'assistant')) {
@@ -1509,7 +1519,7 @@ function parseFreebuffChat(dir, project, chatId) {
       const stat = fs.statSync(path.join(dir, name));
       stats[name] = { size: stat.size, mtimeMs: stat.mtimeMs };
       if (stat.mtimeMs > newest) newest = stat.mtimeMs;
-    } catch { /* optional file */ }
+    } catch {   }
   }
   const messagesFile = path.join(dir, 'chat-messages.json');
   const metaFile = path.join(dir, 'chat-meta.json');
@@ -1561,7 +1571,7 @@ function parseFreebuffChat(dir, project, chatId) {
             timeLabel: text(entry.timestamp, 40) || null,
             streaming: false,
           });
-          // A new user prompt starts a new turn; an older error is no longer current.
+
           error = null;
         }
         continue;
@@ -1618,7 +1628,7 @@ function parseFreebuffChat(dir, project, chatId) {
         if (fallback) visibleParts.push(fallback);
       }
       const finalVisible = visibleParts.join('\n\n').trim();
-      // A later assistant reply clears an earlier error in the same chat.
+
       if (!entryError && (finalVisible || thinking || tools.length)) error = null;
       if (finalVisible) {
         lastVisible = finalVisible;
@@ -1652,9 +1662,9 @@ function parseFreebuffChat(dir, project, chatId) {
     }
   }
 
-  // A failed run keeps its error in run-state.json even when chat-messages.json
-  // has no error entry. Use it only when no more specific error was recorded
-  // and the chat messages did not record a newer successful reply.
+
+
+
   if (!error && runState && runState.output && runState.output.type === 'error') {
     const message = text(runState.output.message, 800);
     const lastMessage = messages.length ? messages[messages.length - 1] : null;
@@ -1664,8 +1674,8 @@ function parseFreebuffChat(dir, project, chatId) {
   }
   if (error) error.at = newest ? new Date(newest).toISOString() : null;
 
-  // Some running chats keep the prompt only in run-state.json while the CLI is
-  // still writing chat-messages.json. Read it lazily when the user text is empty.
+
+
   if (!firstUserText && runState) {
     const history = runState && runState.sessionState && runState.sessionState.mainAgentState
       && Array.isArray(runState.sessionState.mainAgentState.messageHistory)
@@ -1746,7 +1756,7 @@ export function scanFreebuffChats() {
       if (!hasSession) continue;
       try {
         chats.push(parseFreebuffChat(dir, project, folder.name));
-      } catch { /* skip unreadable chat */ }
+      } catch {   }
     }
   }
   return chats;
@@ -1769,7 +1779,7 @@ export function mapFreebuffAgents(chats, registry, settings) {
     effort: text(entry.effort, 40) || settings.efforts?.[text(entry.model, 120)] || settings.efforts?.[settings.model] || null,
   }));
 
-  // Exact thread id matches first.
+
   for (const chat of chats) {
     const match = entries.find((item) => item.threadId && item.threadId === chat.id);
     if (match) {
@@ -1778,7 +1788,7 @@ export function mapFreebuffAgents(chats, registry, settings) {
       used.add(match.index);
     }
   }
-  // Then match by prompt/title text (bridge thread ids can differ from the CLI chat folder).
+
   for (const chat of chats) {
     if (byChat.has(chat.id)) continue;
     const haystack = `${chat.firstPrompt} ${chat.firstUserText} ${chat.title}`.toLowerCase();
@@ -1793,9 +1803,9 @@ export function mapFreebuffAgents(chats, registry, settings) {
       used.add(match.index);
     }
   }
-  // Finally match an unused registry entry to the closest chat created near its
-  // start. This covers bridge thread ids that differ from the CLI chat folder,
-  // including entries whose launcher status has already become timeout/completed.
+
+
+
   for (const item of entries) {
     if (used.has(item.index) || !item.startedMs) continue;
     let best = null;
@@ -1817,16 +1827,16 @@ export function mapFreebuffAgents(chats, registry, settings) {
 }
 
 function freebuffChatSummary(chat, match, settings, override = null) {
-  // A model picked in Harbor is stored per chat and wins over the launch
-  // registry, so the switcher stays truthful about what the next turn will use.
+
+
   const overrideModel = text(override && override.model, 160);
   const overrideEffort = text(override && override.effort, 20);
   const overrideTitle = text(override && override.title, 120);
   const model = overrideModel || (match ? match.model : (settings.model || 'unknown'));
   const modelName = freebuffModelName(model) || (match ? match.modelName : model);
   const effort = overrideEffort || (match ? match.effort : (settings.efforts?.[model] || null));
-  // The registry status is written at launch and can stay "running" after the
-  // turn ends, so real chat messages plus registry timestamps decide the status.
+
+
   const status = freebuffChatStatus(chat, match);
   const error = status === 'error' && chat.error
     ? { title: chat.error.title || 'Freebuff error', message: chat.error.message, at: chat.error.at || null }
@@ -1870,8 +1880,8 @@ function freebuffSummaries() {
     settings,
     overrides[chatOverrideKey('freebuff', chat.id)] || null,
   ));
-  // Running registry entries whose chat folder has not been written yet. A
-  // launch entry is only a running agent while its own timestamps are fresh.
+
+
   for (const item of mapping.entries) {
     if (mapping.used.has(item.index) || item.status !== 'running') continue;
     const status = freebuffRegistryStatus(item, nowMs);
@@ -1924,7 +1934,7 @@ function freebuffSessionInfo(chat) {
         try {
           const parsed = JSON.parse(preview);
           if (parsed && typeof parsed === 'object') name = parsed.name || parsed.skill || parsed.skillName || name;
-        } catch { /* keep the preview */ }
+        } catch {   }
         name = name.replace(/^\{?"?(?:name|skill)"?\s*:?\s*"?/i, '').replace(/["}]+$/, '');
         pushCounter(skills, name || 'skill', null, 100);
       }
@@ -1955,7 +1965,7 @@ function freebuffSessionInfo(chat) {
         });
       }
     }
-  } catch { /* optional log */ }
+  } catch {   }
   const skillCount = Array.from(skills.values()).reduce((sum, item) => sum + item.count, 0);
   return {
     tokens: null,
@@ -2064,8 +2074,8 @@ function freebuffConversation(id) {
   const prior = freebuffChatSummary(chat, match, settings, null);
   const history = cleanFreebuffModelHistory(override);
   const messages = chat.messages.map((message) => ({ ...message }));
-  // The live CLI writes no timestamps into chat-messages.json. If Harbor picked
-  // a model for the next turn, report that model and effort as the active ones.
+
+
   if (messages.length && summary.running && override) {
     summary.model = override.model || summary.model;
     summary.modelName = freebuffModelName(summary.model) || summary.modelName;
@@ -2152,7 +2162,7 @@ function freebuffLiveSnapshots(includeCompleted) {
   return out;
 }
 
-/* --------------------------------------------------------------- OpenCode -- */
+
 
 function writeDataJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -2221,7 +2231,7 @@ function normalizeOpencodeModel(raw) {
         if (value && !value.includes('/')) value = `${provider}/${value}`;
         if (typeof parsed.variant === 'string' && parsed.variant) variant = parsed.variant;
       }
-    } catch { /* keep the raw value */ }
+    } catch {   }
   }
   if (value && !value.includes('/')) value = `opencode/${value}`;
   return { model: value, variant };
@@ -2272,12 +2282,12 @@ function withOpencodeDb(fn) {
   let db = null;
   try {
     db = new DatabaseSync(OPENCODE_DB, { readOnly: true });
-    try { db.exec('PRAGMA query_only = ON'); } catch { /* optional */ }
+    try { db.exec('PRAGMA query_only = ON'); } catch {   }
     return fn(db);
   } catch {
     return null;
   } finally {
-    try { db?.close(); } catch { /* ignore */ }
+    try { db?.close(); } catch {   }
   }
 }
 
@@ -2321,10 +2331,10 @@ async function startOpencodeRun(options = {}) {
     stdio: ['ignore', fd === null ? 'ignore' : fd, fd === null ? 'ignore' : fd],
     env: { ...process.env },
   });
-  if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+  if (fd !== null) { try { fs.closeSync(fd); } catch {   } }
   let spawnError = null;
   child.on('error', (error) => { spawnError = error; });
-  try { child.unref(); } catch { /* ignore */ }
+  try { child.unref(); } catch {   }
   if (!child.pid) {
     await sleep(80);
     throw new Error(spawnError ? `OpenCode did not start: ${spawnError.message}` : 'OpenCode did not start.');
@@ -2334,7 +2344,7 @@ async function startOpencodeRun(options = {}) {
     const nextOverride = { ...existing, model, effort, cwd };
     if (!existing.title && title) nextOverride.title = title;
     setChatOverride('opencode', sessionId, nextOverride);
-  } catch { /* display metadata is best effort */ }
+  } catch {   }
   const active = readActiveOpencodeRuns();
   active[sessionId] = {
     sessionId,
@@ -2419,7 +2429,7 @@ function opencodeConversationData(db, id, active = false) {
       list.push({ data, createdAt: part.time_created, updatedAt: part.time_updated });
       partsByMessage.set(part.message_id, list);
     }
-  } catch { /* parts optional */ }
+  } catch {   }
   let messageRows = [];
   try {
     messageRows = db.prepare(`
@@ -2630,7 +2640,7 @@ function opencodeSummaries() {
         if (lastData && typeof lastData === 'object' && text(lastData.role, 20).toLowerCase() !== 'user') {
           lastError = opencodeErrorMessage(lastData.error);
         }
-      } catch { /* message table is optional */ }
+      } catch {   }
       const fromRow = normalizeOpencodeModel(row.model);
       const model = text(override.model, 160) || fromRow.model;
       const effort = text(override.effort, 20) || fromRow.variant || null;
@@ -2706,7 +2716,7 @@ async function callDeepAiHelper(args, timeoutMs, timeoutMessage) {
   return parsed;
 }
 
-/* --------------------------------------------------------------- public API -- */
+
 
 export async function listConversations() {
   const [deepai, freebuff] = await Promise.all([
@@ -2780,7 +2790,7 @@ function runProcess(file, args, options = {}) {
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      try { child.kill(); } catch { /* ignore */ }
+      try { child.kill(); } catch {   }
       reject(new Error(options.timeoutMessage || 'The local agent helper timed out.'));
     }, options.timeoutMs || 60000);
     timeout.unref?.();
@@ -2811,14 +2821,14 @@ function runProcess(file, args, options = {}) {
 function parseJsonOutput(stdout) {
   const raw = String(stdout || '').trim();
   if (!raw) return null;
-  try { return JSON.parse(raw); } catch { /* try last JSON object */ }
+  try { return JSON.parse(raw); } catch {   }
   const start = raw.lastIndexOf('\n{');
   if (start >= 0) {
-    try { return JSON.parse(raw.slice(start + 1)); } catch { /* ignore */ }
+    try { return JSON.parse(raw.slice(start + 1)); } catch {   }
   }
   const first = raw.indexOf('{');
   if (first >= 0) {
-    try { return JSON.parse(raw.slice(first)); } catch { /* ignore */ }
+    try { return JSON.parse(raw.slice(first)); } catch {   }
   }
   return null;
 }
@@ -2843,9 +2853,9 @@ async function sendDeepAi(threadId, message) {
   };
 }
 
-// Spawn one Freebuff bridge helper, read its single accepted/error JSON line,
-// then let the helper keep the bridge (and the CLI PTY) alive in the background.
-// Both helpers print exactly one line before they start waiting on the turn.
+
+
+
 function runFreebuffHelper(script, payload, options = {}) {
   if (!fs.existsSync(script)) return Promise.reject(new Error('Freebuff bridge helper is missing.'));
   return new Promise((resolve, reject) => {
@@ -2868,12 +2878,12 @@ function runFreebuffHelper(script, payload, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      try { child.stdout.destroy(); } catch { /* ignore */ }
-      try { child.unref(); } catch { /* ignore */ }
+      try { child.stdout.destroy(); } catch {   }
+      try { child.unref(); } catch {   }
       fn(value);
     };
     const timeout = setTimeout(() => {
-      try { child.kill(); } catch { /* ignore */ }
+      try { child.kill(); } catch {   }
       finish(reject, new Error(options.timeoutMessage || 'Freebuff did not answer in time.'));
     }, options.timeoutMs || 45000);
     timeout.unref?.();
@@ -2888,7 +2898,7 @@ function runFreebuffHelper(script, payload, options = {}) {
       if (newline < 0) return;
       const line = buffer.slice(0, newline).trim();
       let parsed = null;
-      try { parsed = JSON.parse(line); } catch { /* wait for more */ }
+      try { parsed = JSON.parse(line); } catch {   }
       if (!parsed) return;
       if (parsed.ok === true) finish(resolve, parsed);
       else finish(reject, new Error(parsed.error || 'Freebuff rejected the request.'));
@@ -2897,9 +2907,9 @@ function runFreebuffHelper(script, payload, options = {}) {
   });
 }
 
-// The model and effort stored for a chat are written into a temporary Freebuff
-// settings file that the CLI reads when the helper starts. The bridge's /model
-// and /reasoning commands are not used because they only open pickers.
+
+
+
 async function sendFreebuff(threadId, message) {
   const override = getChatOverride('freebuff', threadId) || {};
   let model = text(override.model, 160);
@@ -2942,10 +2952,10 @@ async function sendFreebuff(threadId, message) {
   };
 }
 
-// Start a new Freebuff chat on a chosen catalog model. The helper writes the
-// model key and effort into a temporary settings file before the CLI session
-// starts, so the first prompt already runs on the selected model and reasoning
-// level without interactive picker commands.
+
+
+
+
 async function createFreebuffChat({ cwd, message, model, modelKey, effort, fixedEffort }) {
   const parsed = await runFreebuffHelper(FREEBUFF_NEW_SCRIPT, {
     cwd,
@@ -3025,7 +3035,7 @@ async function interruptOpencode(id) {
   const raw = readJson(OPENCODE_RUNS_PATH, {});
   if (raw && typeof raw === 'object' && !Array.isArray(raw) && Object.prototype.hasOwnProperty.call(raw, id)) {
     delete raw[id];
-    try { writeDataJson(OPENCODE_RUNS_PATH, raw); } catch { /* run record cleanup is best effort */ }
+    try { writeDataJson(OPENCODE_RUNS_PATH, raw); } catch {   }
   }
   return {
     ok: true,
@@ -3128,9 +3138,9 @@ export async function configureChatModel(provider, threadId, model, effort) {
     };
   }
   if (key === 'freebuff') {
-    // Freebuff keeps the selected model in the live CLI harness session, not in
-    // the chat folder, so a switch is stored here and the send path re-applies it
-    // in the same managed PTY that runs the next turn.
+
+
+
     const resolved = resolveFreebuffModel(modelValue);
     if (!resolved.ok) throw new Error(resolved.error);
     const picked = resolveFreebuffEffort(resolved.model, effort);
@@ -3279,7 +3289,7 @@ export async function createChat(input) {
           ? existing.modelHistory
           : [{ model: resolved.model.id, modelName, effort: picked.effort, afterAssistantCount: 0, at: new Date().toISOString() }],
       });
-    } catch { /* display metadata is best effort */ }
+    } catch {   }
     return {
       ok: true,
       provider: 'freebuff',

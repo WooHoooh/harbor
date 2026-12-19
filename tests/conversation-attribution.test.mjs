@@ -1,5 +1,5 @@
-// Per-message model attribution and inline activity tests for conversations.mjs.
-// Uses temporary DeepAI/OpenCode SQLite fixtures and a temporary Freebuff folder.
+
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +36,8 @@ function buildDeepAiFixture() {
       created_at TEXT, updated_at TEXT, streaming INTEGER
     );
     CREATE TABLE orchestration_v2_projection_runs (
-      run_id TEXT, thread_id TEXT, ordinal INTEGER, provider TEXT, payload_json TEXT
+      run_id TEXT, thread_id TEXT, ordinal INTEGER, provider TEXT, payload_json TEXT,
+      status TEXT, requested_at TEXT, completed_at TEXT
     );
     CREATE TABLE orchestration_v2_projection_turn_items (
       turn_item_id TEXT, thread_id TEXT, type TEXT, status TEXT,
@@ -61,16 +62,24 @@ function buildDeepAiFixture() {
   insertMessage.run('a1', threadId, 'assistant', JSON.stringify({ runId: run1, role: 'assistant', text: 'answer from Claude', streaming: false }), '2026-12-18T10:00:02.000Z', '2026-12-18T10:00:02.000Z', 0);
   insertMessage.run('u2', threadId, 'user', JSON.stringify({ runId: run2, role: 'user', text: 'second prompt' }), '2026-12-18T10:00:03.000Z', '2026-12-18T10:00:03.000Z', 0);
   insertMessage.run('a2', threadId, 'assistant', JSON.stringify({ runId: run2, role: 'assistant', text: 'answer from DeepSeek', streaming: true }), '2026-12-18T10:00:04.000Z', '2026-12-18T10:00:05.000Z', 1);
-  const insertRun = db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)');
+  const insertRun = db.prepare('INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider, payload_json, status, requested_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const oldRun = 'run:thread:mcp%3Atest-attribution:ordinal:0';
+  insertRun.run(oldRun, threadId, 0, 'deepai', JSON.stringify({
+    id: oldRun, threadId, runId: oldRun,
+    modelSelection: { instanceId: 'deepai', model: 'deepai/muse-ember', options: [{ id: 'thinking', value: 'max' }] },
+  }), 'completed', '2026-12-10T23:18:00.000Z', '2026-12-10T23:18:02.000Z');
   insertRun.run(run1, threadId, 1, 'deepai', JSON.stringify({
     id: run1, threadId, runId: run1,
     modelSelection: { instanceId: 'deepai', model: 'deepai/claude-sonnet-5-5', options: [{ id: 'thinking', value: 'high' }] },
-  }));
+  }), 'completed', '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:02.500Z');
   insertRun.run(run2, threadId, 2, 'deepai', JSON.stringify({
     id: run2, threadId, runId: run2,
     modelSelection: { instanceId: 'deepai-deepseek', model: '["deepai","deepseek-v4.1-flash"]', options: [{ id: 'reasoning_effort', value: 'max' }] },
-  }));
+  }), 'running', '2026-12-18T10:00:03.000Z', null);
   const insertItem = db.prepare('INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insertItem.run('i-old-muse', threadId, 'reasoning', 'completed', JSON.stringify({
+    runId: oldRun, text: 'Old Muse reasoning from a past run', streaming: true, updatedAt: '2026-12-10T23:18:01.000Z',
+  }), '2026-12-10T23:18:01.000Z', 0);
   insertItem.run('i-reason', threadId, 'reasoning', 'in_progress', JSON.stringify({
     runId: run2, text: 'Checking the files now...', streaming: true, updatedAt: '2026-12-18T10:00:05.000Z',
   }), '2026-12-18T10:00:05.000Z', 1);
@@ -87,6 +96,29 @@ function buildDeepAiFixture() {
   insertItem.run('i-notice', threadId, 'notification', 'completed', JSON.stringify({
     runId: run2, title: 'Context compacted', updatedAt: '2026-12-18T10:00:06.000Z',
   }), '2026-12-18T10:00:06.000Z', 5);
+
+  const runningThreadId = 'mcp:test-running-without-reply';
+  const runningOldRun = 'run:thread:mcp%3Atest-running-without-reply:ordinal:1';
+  const runningNewRun = 'run:thread:mcp%3Atest-running-without-reply:ordinal:2';
+  const fresh = new Date(Date.now() - 60000).toISOString();
+  db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, NULL, NULL, ?)').run(
+    runningThreadId, 'Running without reply', fresh, fresh,
+    JSON.stringify({ modelSelection: { instanceId: 'deepai-deepseek', model: '["deepai","deepseek-v4.1-flash"]', options: [{ id: 'reasoning_effort', value: 'max' }] } }),
+  );
+  insertMessage.run('ru1', runningThreadId, 'user', JSON.stringify({ runId: runningOldRun, role: 'user', text: 'older prompt' }), '2026-12-10T23:18:00.000Z', '2026-12-10T23:18:00.000Z', 0);
+  insertMessage.run('ra1', runningThreadId, 'assistant', JSON.stringify({ runId: runningOldRun, role: 'assistant', text: 'Old Muse answer', streaming: true }), '2026-12-10T23:18:01.000Z', '2026-12-10T23:18:01.500Z', 1);
+  insertMessage.run('ru2', runningThreadId, 'user', JSON.stringify({ runId: runningNewRun, role: 'user', text: 'fresh prompt' }), fresh, fresh, 0);
+  insertRun.run(runningOldRun, runningThreadId, 1, 'deepai', JSON.stringify({
+    id: runningOldRun, threadId: runningThreadId, runId: runningOldRun,
+    modelSelection: { instanceId: 'deepai', model: 'deepai/muse-ember', options: [{ id: 'thinking', value: 'max' }] },
+  }), 'completed', '2026-12-10T23:18:00.000Z', '2026-12-10T23:18:02.000Z');
+  insertRun.run(runningNewRun, runningThreadId, 2, 'deepai-deepseek', JSON.stringify({
+    id: runningNewRun, threadId: runningThreadId, runId: runningNewRun,
+    modelSelection: { instanceId: 'deepai-deepseek', model: '["deepai","deepseek-v4.1-flash"]', options: [{ id: 'reasoning_effort', value: 'max' }] },
+  }), 'running', fresh, null);
+  insertItem.run('ri-stale', runningThreadId, 'reasoning', 'completed', JSON.stringify({
+    runId: runningOldRun, text: 'Old Muse reasoning from a dead run', streaming: true, updatedAt: '2026-12-10T23:18:01.000Z',
+  }), '2026-12-10T23:18:01.000Z', 0);
   db.close();
 }
 
@@ -164,7 +196,7 @@ const freebuff = buildFreebuffFixture();
 const conversations = await import('../conversations.mjs');
 
 test.after(() => {
-  try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+  try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch {   }
 });
 
 test('DeepAI replies keep the model of the run that wrote them', async () => {
@@ -179,6 +211,23 @@ test('DeepAI replies keep the model of the run that wrote them', async () => {
   assert.equal(replies[1].modelName, 'DeepSeek V4.1 Flash 1214');
   assert.equal(replies[1].effort, 'max');
   assert.equal(conversation.model, 'deepseek-v4.1-flash', 'thread model still reflects the current model');
+  assert.equal(conversation.messages.length, 4, 'stale activity from an old run must not be appended as a new message');
+  assert.equal(conversation.messages.some((message) => message.model === 'muse-ember'), false, 'old run model must not show up as a phantom agent');
+  assert.equal(conversation.messages.some((message) => /Old Muse reasoning/.test(message.thinking || '')), false);
+});
+
+test('DeepAI old replies stay idle when the newest run has only a user message', async () => {
+  const conversation = await conversations.getConversation('deepai', 'mcp:test-running-without-reply');
+  assert.ok(conversation, 'DeepAI running fixture conversation must load');
+  assert.equal(conversation.status, 'running');
+  assert.equal(conversation.running, true);
+  assert.equal(conversation.messages.length, 3, 'no phantom assistant message may be appended for the running run');
+  const oldReply = conversation.messages.find((message) => message.role === 'assistant');
+  assert.equal(oldReply.model, 'muse-ember');
+  assert.equal(oldReply.streaming, false, 'the previous run must not be marked Working');
+  assert.equal(oldReply.thinkingLive, false, 'stale reasoning from the previous run must not stay live');
+  assert.match(oldReply.thinking, /Old Muse reasoning from a dead run/);
+  assert.equal(conversation.messages.some((message) => message.role === 'assistant' && message.streaming), false);
 });
 
 test('DeepAI messages include live thinking, terminal execution, and code changes', async () => {

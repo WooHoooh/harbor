@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cover art lookup tests. No network: fetch is stubbed.
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

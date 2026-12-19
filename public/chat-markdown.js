@@ -1,10 +1,10 @@
-/* Harbor chat Markdown renderer.
- * Builds DOM nodes only: never parses HTML strings, never runs inline HTML, and
- * only turns http/https links into anchors. Supports headings, paragraphs,
- * line breaks, bold, italic, strikethrough, inline code, fenced code blocks
- * with a copy button, links, bare URLs, ordered and unordered lists, nested
- * lists, task lists, blockquotes, tables, and horizontal rules.
- */
+
+
+
+
+
+
+
 (function (root) {
   "use strict";
   if (root.HarborMarkdown && root.HarborMarkdown.__module) return;
@@ -137,7 +137,7 @@
       }
 
       if (depth < MAX_DEPTH) {
-        // Bold italic: ***text*** or ___text___
+
         var tri = text.slice(i, i + 3);
         if (tri === "***" || tri === "___") {
           var triPrev = i > 0 ? text.charAt(i - 1) : "";
@@ -162,7 +162,7 @@
           }
         }
 
-        // Bold: **text** or __text__
+
         var duo = text.slice(i, i + 2);
         if (duo === "**" || duo === "__") {
           var duoPrev = i > 0 ? text.charAt(i - 1) : "";
@@ -183,7 +183,7 @@
           }
         }
 
-        // Strikethrough: ~~text~~
+
         if (text.slice(i, i + 2) === "~~" && text.charAt(i + 2) && !/\s/.test(text.charAt(i + 2))) {
           var strikeEnd = text.indexOf("~~", i + 2);
           if (strikeEnd > i + 2 && !/\s/.test(text.charAt(strikeEnd - 1))) {
@@ -194,7 +194,7 @@
           }
         }
 
-        // Italic: *text*
+
         if (ch === "*" && (i === 0 || text.charAt(i - 1) !== "*") &&
             text.charAt(i + 1) && text.charAt(i + 1) !== "*" && !/\s/.test(text.charAt(i + 1))) {
           var emEnd = findSingleStarClose(text, i + 1);
@@ -206,7 +206,7 @@
           }
         }
 
-        // Italic: _text_ (word boundaries keep snake_case intact)
+
         var usPrev = i > 0 ? text.charAt(i - 1) : "";
         if (ch === "_" && (!usPrev || (!/[A-Za-z0-9]/.test(usPrev) && usPrev !== "_")) &&
             text.charAt(i + 1) && text.charAt(i + 1) !== "_" && !/\s/.test(text.charAt(i + 1))) {
@@ -226,7 +226,7 @@
           }
         }
 
-        // Markdown link: [label](https://example.com) with optional balanced parentheses
+
         if (ch === "[" && allowLinks) {
           var labelEnd = text.indexOf("]", i + 1);
           if (labelEnd > i + 1 && text.charAt(labelEnd + 1) === "(") {
@@ -248,7 +248,7 @@
           }
         }
 
-        // Bare http(s) URL
+
         var protocol = text.slice(i, i + 8).toLowerCase();
         if (allowLinks && (protocol === "https://" || text.slice(i, i + 7).toLowerCase() === "http://") &&
             (i === 0 || !/[A-Za-z0-9_/]/.test(text.charAt(i - 1)))) {
@@ -493,7 +493,7 @@
     setAttr(copyButton, "aria-label", "Copy code");
     setAttr(copyButton, "title", "Copy code");
     if (opts && typeof opts.makeIcon === "function") {
-      try { copyButton.appendChild(opts.makeIcon("copy")); } catch (error) { /* icon is optional */ }
+      try { copyButton.appendChild(opts.makeIcon("copy")); } catch (error) {   }
     }
     var copyLabel = create("span", "chat-code-copy-label", "Copy");
     copyButton.appendChild(copyLabel);

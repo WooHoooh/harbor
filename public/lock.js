@@ -58,7 +58,7 @@
     try {
       node.focus({ preventScroll: true });
     } catch (error) {
-      try { node.focus(); } catch (ignored) { /* The control may be disabled. */ }
+      try { node.focus(); } catch (ignored) {   }
     }
   }
 
@@ -280,7 +280,7 @@
     attemptToken += 1;
 
     if (activeRequest) {
-      try { activeRequest.abort(); } catch (error) { /* Already settled. */ }
+      try { activeRequest.abort(); } catch (error) {   }
       activeRequest = null;
     }
 
@@ -564,7 +564,7 @@
 
     if (controller) {
       timeout = window.setTimeout(function () {
-        try { controller.abort(); } catch (error) { /* Already settled. */ }
+        try { controller.abort(); } catch (error) {   }
       }, REQUEST_TIMEOUT_MS);
     }
 
@@ -665,7 +665,7 @@
       range.selectNodeContents(els.device);
       selection.removeAllRanges();
       selection.addRange(range);
-    } catch (error) { /* Selection is a fallback only. */ }
+    } catch (error) {   }
   }
 
   async function onCopy(event) {

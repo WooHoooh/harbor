@@ -1,4 +1,4 @@
-/* Harbor Tree — standalone monochrome orchestration map. */
+
 
 .htree {
   --htree-bg: var(--bg, #080808);
@@ -163,7 +163,7 @@
   opacity: .55;
 }
 
-/* Root */
+
 
 .htree-root {
   position: absolute;
@@ -321,7 +321,7 @@
   display: none;
 }
 
-/* Group label */
+
 
 .htree-group-head {
   position: absolute;
@@ -385,7 +385,7 @@
   opacity: .7;
 }
 
-/* Agent node */
+
 
 .htree-node {
   position: absolute;
@@ -549,7 +549,7 @@
   animation: htree-node-in 260ms ease-out both;
 }
 
-/* Status marks */
+
 
 .htree-status-dot {
   display: inline-block;
@@ -574,7 +574,7 @@
   background: transparent;
 }
 
-/* Empty */
+
 
 .htree-empty {
   position: absolute;
@@ -602,7 +602,7 @@
   transform: none;
 }
 
-/* Controls */
+
 
 .htree-controls {
   position: absolute;
@@ -664,7 +664,7 @@
   pointer-events: none;
 }
 
-/* Details card */
+
 
 .htree-card {
   position: absolute;
@@ -980,7 +980,7 @@
   border: 0;
 }
 
-/* Motion */
+
 
 @keyframes htree-draw {
   to { stroke-dashoffset: 0; }
@@ -1066,7 +1066,7 @@
   }
 }
 
-/* ---------- Vertical tree refresh ---------- */
+
 
 .htree-root {
   flex-direction: row;
@@ -1324,7 +1324,7 @@
   touch-action: none;
 }
 
-/* Persistent pins, pruning and node actions */
+
 
 .htree-node.is-kept .htree-node-dot {
   border-color: var(--htree-text-2);

@@ -1,7 +1,7 @@
-/* Harbor Overview analytics
-   Standalone cards for token volume, daily activity, provider share, agents,
-   composition, limits and the Freebuff account. Every colour comes from the
-   Harbor theme tokens so dark and light stay in sync. */
+
+
+
+
 
 .overview-analytics {
   --ov-gap: 12px;
@@ -85,7 +85,7 @@
   white-space: nowrap;
 }
 
-/* KPI strip ---------------------------------------------------------- */
+
 
 .ov-kpi-grid {
   display: grid;
@@ -137,7 +137,117 @@
   overflow-wrap: anywhere;
 }
 
-/* Daily spark -------------------------------------------------------- */
+
+
+.ov-spend {
+  display: grid;
+  grid-template-columns: minmax(220px, .85fr) minmax(0, 1.15fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.ov-spend-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ov-spend-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-soft);
+}
+
+.ov-spend-choice {
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  font: 500 10.5px/1.2 var(--mono);
+  cursor: pointer;
+}
+
+.ov-spend-choice:hover {
+  color: var(--text);
+}
+
+.ov-spend-choice.is-active {
+  background: var(--text);
+  color: var(--panel);
+}
+
+.ov-spend-value {
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 34px;
+  font-weight: 550;
+  letter-spacing: -.05em;
+  line-height: 1.05;
+}
+
+.ov-spend-label {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.ov-spend-meta {
+  color: var(--text-3);
+  font: 10px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.ov-spend-breakdown {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ov-spend-row {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ov-spend-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ov-spend-row-name {
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ov-spend-row-meta {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-3);
+  font: 9.5px/1.3 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-spend-row-value {
+  flex: none;
+  color: var(--text-2);
+  font: 10.5px/1.3 var(--mono);
+  white-space: nowrap;
+}
+
+
 
 .ov-spark {
   display: block;
@@ -182,7 +292,7 @@
   font: 10px/1.45 var(--mono);
 }
 
-/* Bar lists ---------------------------------------------------------- */
+
 
 .ov-bar-list {
   display: flex;
@@ -270,7 +380,7 @@
   background: transparent;
 }
 
-/* Tokens by day ------------------------------------------------------ */
+
 
 .ov-token-day-list {
   display: flex;
@@ -421,7 +531,7 @@
   font-weight: 600;
 }
 
-/* Status pills and empty states -------------------------------------- */
+
 
 .ov-status-list {
   display: flex;
@@ -498,7 +608,7 @@
   line-height: 1.5;
 }
 
-/* Responsive --------------------------------------------------------- */
+
 
 @media (max-width: 900px) {
   .ov-kpi-grid,
@@ -538,6 +648,11 @@
 
   .ov-card-note {
     max-width: 100%;
+  }
+
+  .ov-spend {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
 }
 

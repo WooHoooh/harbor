@@ -1,11 +1,11 @@
-// scripts/freebuff-send.mjs - send one browser message to a Freebuff CLI thread.
-// Reads { threadId, text, model?, modelKey?, effort?, fixedEffort? } from stdin,
-// prints one JSON line after the message is accepted, then keeps the bridge
-// alive until the turn finishes.
-//
-// The model and reasoning effort come from a temporary settings file that the
-// CLI reads when it resumes the thread. The bridge's /model and /reasoning
-// slash commands are not used because they only open interactive pickers.
+
+
+
+
+
+
+
+
 
 import { spawn } from 'node:child_process';
 import { createFreebuffSession } from './freebuff-session.mjs';
@@ -84,7 +84,7 @@ class Bridge {
     });
   }
   write(value) {
-    try { this.child.stdin.write(`${JSON.stringify(value)}\n`); } catch { /* ignore */ }
+    try { this.child.stdin.write(`${JSON.stringify(value)}\n`); } catch {   }
   }
   request(method, params, timeoutMs = 60000) {
     const id = this.nextId++;
@@ -115,7 +115,7 @@ class Bridge {
     try { return JSON.parse(text); } catch { return { text, isError: result.isError }; }
   }
   close() {
-    try { this.child.kill(); } catch { /* ignore */ }
+    try { this.child.kill(); } catch {   }
   }
 }
 
@@ -166,6 +166,6 @@ async function main() {
 main().catch((error) => {
   try {
     process.stdout.write(`${JSON.stringify({ ok: false, error: (error && error.message) || String(error) })}\n`);
-  } catch { /* ignore */ }
+  } catch {   }
   process.exitCode = 1;
 });

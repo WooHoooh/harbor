@@ -131,11 +131,11 @@ function readSession(file) {
   const cacheRead = number(lastToken?.cached_input_tokens);
   const cacheWrite = number(lastToken?.cache_write_input_tokens);
   const cached = cacheRead + cacheWrite;
-  // Codex input_tokens includes cached prompt tokens; ccusage reports the
-  // uncached remainder as input. Guard older layouts that were already uncached.
+
+
   const input = rawInput >= cached ? rawInput - cached : rawInput;
-  // output_tokens already contains reasoning tokens; split them out so the
-  // UI breakdown buckets add up to the reported total.
+
+
   const reasoning = Math.min(reasoningRaw, rawOutput);
   const output = rawOutput - reasoning;
   const storedTotal = number(lastToken?.total_tokens);

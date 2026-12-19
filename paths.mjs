@@ -1,6 +1,6 @@
-// paths.mjs - default file locations for the current user.
-// Every default is built from the user's home folder so Harbor works for any
-// Windows account. Each path can be overridden with a HARBOR_* env variable.
+
+
+
 
 import { homedir } from 'node:os';
 import path from 'node:path';

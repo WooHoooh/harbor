@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Contract checks for the Harbor UI refresh. Static checks read the shipped assets;
-// the two browser modules are also executed in a small vm context.
-// Run: node tests/ui-features.test.mjs
+
+
+
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,9 +192,11 @@ test('chat uses colored model marks, live thinking, errors, and cross-provider f
   const modelBar = functionBlock(app, 'chatSelectionList');
   const helper = functionBlock(app, 'fillChatModelOptions');
   assert.match(modelBar, /fillChatModelOptions\s*\(/, 'model picker must reuse the shared colored model option builder');
-  assert.doesNotMatch(helper, /optgroup/, 'model picker must be one flat list without provider groups');
-  assert.doesNotMatch(helper, /providerName/, 'model picker must not show provider names');
+  assert.match(helper, /optgroup/, 'model picker must group models under provider headings');
+  assert.match(helper, /optgroup\.label = group\.name/, 'provider groups must use the provider display name');
+  assert.match(helper, /item\.providerName/, 'model picker must carry provider names');
   assert.match(helper, /dataset\.color/, 'model picker options must carry a model color');
+  assert.match(helper, /dataset\.provider = group\.name/, 'model options must carry their provider');
   const messages = functionBlock(app, 'renderChatMessages');
   assert.match(messages, /renderChatErrorBubble/, 'messages must render provider error bubbles');
   assert.match(messages, /conversation\.error/, 'messages must show the conversation provider error');
@@ -207,22 +209,19 @@ test('chat uses colored model marks, live thinking, errors, and cross-provider f
   const forkMessage = functionBlock(app, 'buildForkMessage');
   assert.match(forkMessage, /textValue\(draft\)/, 'fork must include the full draft');
   assert.doesNotMatch(forkMessage, /slice\(0,\s*1500\)/, 'fork must not cut the draft at 1500 characters');
-  const filters = functionBlock(app, 'renderChatFilters');
-  assert.match(filters, /modelMark\s*\(/, 'provider filters must use colored model icons');
-  assert.match(filters, /chat-filter-label/, 'provider filters must show the provider name');
-  const providers = functionBlock(app, 'chatFilterProviders');
-  assert.match(providers, /list\.sort\s*\(/, 'provider filters must be sorted by name');
-  assert.match(providers, /chatProviderDisplayName\s*\(/, 'provider filters must share the provider display-name helper');
-  assert.match(filters, /providerSignature/, 'filter chips must not rebuild when the provider list is unchanged');
+  assert.doesNotMatch(app, /function\s+renderChatFilters\s*\(/, 'provider filter chips must be removed');
+  assert.doesNotMatch(app, /function\s+chatFilterProviders\s*\(/, 'provider filter helpers must be removed');
+  assert.doesNotMatch(app, /app\.chat\.filter\b/, 'chat state must not keep a provider filter');
 });
 
 test('conversation list has provider/model labels and sort control', () => {
   const view = functionBlock(app, 'buildChatView');
   assert.match(view, /chat-sort-row/, 'sidebar must have a sort row');
   assert.match(view, /chat-sort/, 'sidebar must have a sort control');
-  assert.match(view, /\["newest",[\s\S]*?"oldest"[\s\S]*?"provider"[\s\S]*?"model"[\s\S]*?"title"/, 'sort control must offer newest, oldest, provider, model, and title orders');
+  assert.match(view, /\["newest",[\s\S]*?"oldest"[\s\S]*?"model"[\s\S]*?"title"/, 'sort control must offer newest, oldest, model, and title orders');
+  assert.doesNotMatch(view, /\["provider",/, 'sort control must not offer a provider order');
   const list = functionBlock(app, 'renderChatList');
-  assert.match(list, /sortKey === "provider"/, 'sorting by provider must compare provider names');
+  assert.doesNotMatch(list, /sortKey === "provider"/, 'provider sorting must be removed');
   assert.match(list, /sortKey === "model"/, 'sorting by model must compare model names');
 });
 
@@ -270,7 +269,8 @@ test('layout pass CSS packs agent cards and fixes chat spacing controls', () => 
   assert.match(css, /\.chat-sort\b/, 'missing .chat-sort');
   assert.match(css, /\.chat-item-provider\b/, 'missing .chat-item-provider');
   assert.match(css, /\.chat-item-model\b/, 'missing .chat-item-model');
-  assert.match(css, /@media \(max-width: 980px\) \{[\s\S]*?\.chat-filters\s*\{[^}]*flex-wrap:\s*wrap/, 'provider chips must wrap on narrow screens');
+  const redesign = readOrFail('redesign.css');
+  assert.match(redesign, /\.connections-rail-layout\b/, 'missing .connections-rail-layout');
 });
 
 test('composer owns the model bar and stays compact', () => {
@@ -283,15 +283,11 @@ test('composer owns the model bar and stays compact', () => {
   assert.ok(rows.every((value) => value <= 3), `message textarea rows must be <= 3, got ${rows.join(', ')}`);
 });
 
-test('composer placeholder lists detected providers in product order', () => {
-  const order = app.match(/DETECTED_PROVIDER_ORDER\s*=\s*\[([^\]]+)\]/);
-  assert.ok(order, 'app.js must define DETECTED_PROVIDER_ORDER');
-  const ids = [...order[1].matchAll(/["']([^"']+)["']/g)].map((match) => match[1]);
-  assert.deepEqual(
-    ids.slice(0, 5),
-    ['opencode', 'deepai', 'copilot', 'codex', 'freebuff'],
-    'provider order must be OpenCode, DeepAI, Copilot, Codex, Freebuff'
-  );
+test('composer placeholder lists detected providers without a hardcoded order', () => {
+  assert.doesNotMatch(app, /DETECTED_PROVIDER_ORDER/, 'provider order must come from detection, not a hardcoded list');
+  const names = functionBlock(app, 'detectedProviderNames');
+  assert.doesNotMatch(names, /copilot/i, 'detected provider ordering must not hardcode Copilot');
+  assert.match(names, /detectedProviders\(\)/, 'provider names must come from detection');
   assert.match(app, /function\s+chatMessagePlaceholder\s*\(/, 'app.js must have a placeholder builder');
   assert.doesNotMatch(app, /Freebuff[- ]only/i, 'composer must not say Freebuff-only');
 });
@@ -338,8 +334,8 @@ test('index.html loads the refresh and analytics assets before app.js', () => {
   assert.ok(at('src="chat-markdown.js"') < at('src="app.js"'), 'chat-markdown.js must load before app.js');
 });
 
-test('service worker uses harbor-shell-v25 and precaches all new assets', () => {
-  assert.match(sw, /const\s+CACHE\s*=\s*['"]harbor-shell-v25['"]/, 'CACHE must be harbor-shell-v25');
+test('service worker uses harbor-shell-v27 and precaches all new assets', () => {
+  assert.match(sw, /const\s+CACHE\s*=\s*['"]harbor-shell-v27['"]/, 'CACHE must be harbor-shell-v27');
   ['/ui-refresh.css', '/overview-analytics.css', '/themes.css', '/polish.css', '/chat.css', '/typing-guard.js', '/usage-chart-line.js', '/overview-analytics.js', '/chat-markdown.js'].forEach((asset) => {
     assert.match(sw, new RegExp(`['"]${asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]`), `SHELL must include ${asset}`);
   });
@@ -380,7 +376,7 @@ test('chat queue supports queueing, editing, deleting, sending, and interrupting
   const load = functionBlock(app, 'loadState');
   assert.match(load, /STATE_URL/, 'state load must still call /api/state');
   assert.doesNotMatch(load, /CONNECTIONS_URL/, 'state load must not fetch /api/connections again');
-  assert.match(sw, /harbor-shell-v25/);
+  assert.match(sw, /harbor-shell-v27/);
 });
 
 test('server caches API responses and compresses static and JSON output', () => {
@@ -486,7 +482,9 @@ test('main data views stretch to the full content width on wide screens', () => 
   const settingsColumns = css.match(/@media \(min-width: 1500px\)\s*\{[\s\S]*?\.settings-page\s*\{[^}]*columns:\s*2[\s\S]*?\n\}/);
   assert.ok(settingsColumns, 'Settings cards must use two balanced columns on wide screens');
   assert.match(settingsColumns[0], /\.settings-page > \.themes-section[\s\S]*?column-span:\s*all/, 'Themes and intro span the Settings width');
-  assert.match(settingsColumns[0], /\.settings-page > \.appearance-row\s*\{[^}]*border:\s*1px solid var\(--line\)/, 'Sidebar row matches the Settings cards in wide columns');
+  assert.doesNotMatch(settingsColumns[0], /appearance-row/, 'removed Sidebar row must not keep a wide-column rule');
+  assert.doesNotMatch(index, /data-sidebar-choice/, 'Sidebar Expanded/Minimal setting must be removed');
+  assert.doesNotMatch(index, /id="sidebarLabel"/, 'Sidebar setting label must be removed');
   assert.match(app, /browser shows its own sharing bar while Harbor listens/, 'Audio menu must explain the browser sharing bar');
 });
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks for the Harbor Vanta.js background layer. Zero dependencies, no server, no network.
-// Run: node tests/vanta-bg.test.mjs   (or: node --test tests/)
+
+
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,7 +27,7 @@ function makeStorage(initial) {
   };
 }
 
-// Minimal DOM: enough for vanta-bg.js plus Vanta's DOTS/VantaBase, with a stubbed WebGL renderer.
+
 function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, cssVars = {} } = {}) {
   const listeners = new Map();
   const nodes = new Map();
@@ -86,8 +86,8 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
     appendChild(child) {
       child.parentNode = this;
       this[CHILDREN].push(child);
-      // A script appended with a src finishes loading on the next microtask, by which point
-      // the caller has assigned .onload (same as a cached browser load).
+
+
       if (child.tagName === 'SCRIPT' && typeof child._src === 'string' && child._src) {
         queueMicrotask(() => child._onload && child.parentNode && child._onload());
       }
@@ -164,7 +164,7 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
 
   const document = {
     readyState: 'complete',
-    // Realm-native URL: relative vendor paths are resolved with URL's cross-realm checks.
+
     URL,
     currentScript: { src: 'http://127.0.0.1:4321/vanta-bg.js', dataset: {} },
     documentElement: html,
@@ -233,7 +233,7 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
       const matches = query.includes('prefers-reduced-motion') && reducedMotion;
       return { matches, addEventListener() {}, removeEventListener() {}, addListener() {} };
     },
-    // Vanta's loop timestamps every frame with performance.now().
+
     performance: { now: () => Date.now() },
     requestAnimationFrame: () => { return 1; },
     cancelAnimationFrame() {},
@@ -243,7 +243,7 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
     removeEventListener: document.removeEventListener,
     MutationObserver: class { observe() {} disconnect() {} },
     Node: { TEXT_NODE: 3 },
-    HTMLElement: Element, // only the constructor reference; instanceof matches because every node uses it
+    HTMLElement: Element,
     URL,
   };
   win.window = win;
@@ -257,7 +257,7 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
     stubThree(win);
     stubVanta(win);
   }
-  // Share the host Promise so .then callbacks run on the test's microtask queue and flush() works.
+
   win.Promise = Promise;
   vm.createContext(win);
 
@@ -268,14 +268,14 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
     document,
     body,
     html,
-    // Drain timers, completed script loads, then promise callbacks (script onload -> .then chain).
+
     async flush(rounds = 12) {
       for (let round = 0; round < rounds; round += 1) {
         while (timers.length) {
           const batch = timers.splice(0, timers.length);
           for (const fn of batch) fn();
         }
-        // Two turns: microtask loads, then the promise chain they resolve.
+
         await tick();
         await tick();
       }
@@ -283,7 +283,7 @@ function makeWindow({ theme = 'dark', reducedMotion = false, withThree = true, c
   };
 }
 
-// THREE is only touched by Vanta's constructors; a Proxy mock keeps the DOTS init path honest.
+
 function stubThree(win) {
   const renderer = { domElement: null, pixelRatio: 1, clearColor: null, clearAlpha: 1 };
   function makeRenderer() {
@@ -333,7 +333,7 @@ function stubThree(win) {
   win.THREE = THREE;
 }
 
-// Minimal DOTS stub for lifecycle tests; the real vendor bundle is exercised separately below.
+
 function stubVanta(win) {
   win.VANTA = {
     version: '0.5.24',
@@ -487,7 +487,7 @@ test('pagehide tears the effect down', async () => {
 
 test('visible loading of the real vendor bundles produces a running effect', async () => {
   const ctx = makeWindow({ withThree: false });
-  // Record script loads instead of executing the 646 KB three build.
+
   const loads = [];
   const create = ctx.document.createElement;
   ctx.document.createElement = (tag) => {

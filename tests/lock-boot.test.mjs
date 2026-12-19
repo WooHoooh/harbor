@@ -1,19 +1,19 @@
-// Independent contract tests for the Harbor lock-screen boot/retry fix.
-//
-// These tests never start a server and never touch the network. app.js and
-// lock.js run in small vm sandboxes with a mock DOM, so the assertions cover
-// real behavior instead of matching line numbers (both files are edited by
-// other workers). The contract is:
-//   - bootAuth tells an outdated server (HTTP 404 / HTML) apart from malformed
-//     JSON and a network failure, with three distinct user-facing messages;
-//   - the lock screen's retry hook refetches /api/auth/status, and a successful
-//     retry passes the returned deviceId to HarborLock.show;
-//   - lock.js exposes onRetry, wires a retry control, and never says
-//     "Not assigned" when the server supplied a real device ID;
-//   - the real PIN is not hardcoded in either client file.
-//
-// The test deliberately uses the live project sources. It is expected to fail
-// while the client fix is still being written.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -475,8 +475,8 @@ test("lock.js shows a real device ID instead of Not assigned", () => {
   assert.ok(device.textContent.includes(DEVICE_ID), "the supplied device ID should be rendered");
   assert.equal(device.getAttribute("title"), DEVICE_ID);
 
-  // A stale/old server has no device ID to give. That is a server problem, not
-  // an unassigned device, so the lock screen must stop blaming the device.
+
+
   lock.show({
     deviceId: "",
     configured: true,

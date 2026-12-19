@@ -1,14 +1,14 @@
-// collectors/deepai.mjs - DeepAI Code provider snapshot.
-//
-// Read-only. Threads/agents come from the app's own state database; token usage
-// comes from the local transcripts (collectors/deepai-usage.mjs), because the
-// state projections store no usage fields. Nothing here writes, decompresses to
-// disk, or touches the network.
-//
-// DeepAI usage is unlimited: there is no plan quota to read, so the snapshot
-// reports that honestly instead of inventing caps. Usage tracking and new
-// DeepSeek releases are covered by the Theos variant, collected separately by
-// collectors/deepai-theos.mjs when that collector is installed.
+
+
+
+
+
+
+
+
+
+
+
 
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -21,7 +21,7 @@ import {
 } from './deepai-usage.mjs';
 import { deepaiDbPath } from '../paths.mjs';
 
-// Available through environment variables for tests and alternate installs.
+
 const DB_PATH = deepaiDbPath();
 const PI_SESSIONS_DIR = process.env.HARBOR_DEEPAI_PI_DIR || USAGE_DIRS.piDir;
 const DSH_SESSIONS_DIR = process.env.HARBOR_DEEPAI_DSH_DIR || USAGE_DIRS.dshDir;
@@ -29,7 +29,7 @@ const THREADS_TABLE = 'orchestration_v2_projection_threads';
 const MAX_THREADS = 50;
 const THEOS_MODULE = './deepai-theos.mjs';
 
-// Kept for compatibility with catalog.mjs, which publishes the same specs.
+
 const MODELS = [
   {
     id: 'deepseek-v4.1-flash',
@@ -55,8 +55,8 @@ const MODELS = [
   contextWindow: null,
 }));
 
-// The warm scan lives for the process lifetime so a refresh only re-parses
-// transcripts that changed.
+
+
 const usageCache = createScannerCache();
 
 function iso(value) {
@@ -74,7 +74,7 @@ function normalizeModel(value) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length) raw = String(parsed[parsed.length - 1]);
     } catch {
-      // Keep the original string when the selection is not JSON.
+
     }
   }
 
@@ -88,9 +88,9 @@ function normalizeEffort(value) {
   return effort || null;
 }
 
-// Pi driver threads are bound to their pi session ids in the same database, so
-// a thread row can borrow the real transcript start (a thread row's createdAt
-// is often the rehydrated history, not the first run).
+
+
+
 function threadKeyOf(providerThreadId) {
   if (typeof providerThreadId !== 'string') return null;
   const hourglass = /native-thread:pending%3Arun%3Athread%3A([^%:]+)/.exec(providerThreadId);
@@ -129,10 +129,10 @@ function readThreads(db) {
       if (key && !bindings.has(key.id)) bindings.set(key.id, String(row.thread_id));
     }
   } catch {
-    // The provider-thread projection is optional; thread metadata stands alone.
+
   }
 
-  // Reverse lookup: pi session id -> app thread id, so usage rows can link back.
+
   const bySession = new Map();
   for (const [sessionId, threadId] of bindings) {
     if (!bySession.has(threadId)) bySession.set(threadId, sessionId);
@@ -168,9 +168,9 @@ function threadSnapshots(threads) {
   return sessions;
 }
 
-// Usage is reported at provider and model level. Trips and threads are not
-// resolved per transcript: compacted pi sessions replay ancestry, so per-row
-// attribution would double count. Model totals are exact.
+
+
+
 function modelUsage(models, byModel) {
   return MODELS.map((model) => {
     const usage = byModel.get(model.id) || null;
@@ -374,9 +374,9 @@ export async function collect() {
       if (note) result.notes.push(note);
     }
 
-    // Transcripts are the source of truth; each gets a session row so the
-    // session list reflects what was actually counted. Thread ids link back
-    // where the state database knows the binding.
+
+
+
     const reverse = new Map();
     for (const [sessionId, threadId] of threads.bindings) reverse.set(sessionId, threadId);
 

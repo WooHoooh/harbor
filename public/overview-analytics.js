@@ -1,20 +1,20 @@
-/* Harbor Overview analytics
- * Dependency-free token, provider, agent, model, limit and account summary for
- * the Overview view. Reads /api/state (app.data) and never fetches on its own.
- *
- * Browser:
- *   <script src="overview-analytics.js"></script>
- *   window.HarborOverviewAnalytics.render(container, state)
- *
- * CommonJS:
- *   const analytics = require("./public/overview-analytics.js");
- *   analytics.buildAnalytics(state)
- *   analytics.render(container, state)
- *
- * buildAnalytics(state) is pure and safe with missing or malformed state.
- * render(container, state) appends one <section class="overview-analytics"> and
- * returns it. All DOM text is written with textContent.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 (function (root, factory) {
   "use strict";
 
@@ -195,6 +195,16 @@
     return trimDecimal(number.toFixed(1)) + "%";
   }
 
+  function formatSpend(value) {
+    var number = numberValue(value);
+    if (number === null) return "—";
+    if (number > 0 && number < 0.01) {
+      var small = number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+      return "$" + small;
+    }
+    return formatCurrency(number);
+  }
+
   function formatCurrency(value) {
     var number = Math.max(0, numberValue(value) === null ? 0 : numberValue(value));
     var digits = Math.abs(number % 1) > 0.0001 ? 2 : 0;
@@ -215,9 +225,9 @@
     return formatInteger(value);
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Token reading                                                       */
-  /* ------------------------------------------------------------------ */
+
+
+
 
   function readTokens(rawTokens) {
     var raw = isRecord(rawTokens) ? rawTokens : {};
@@ -282,9 +292,9 @@
     return ids;
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Daily series                                                        */
-  /* ------------------------------------------------------------------ */
+
+
+
 
   function modelNameLookup(state) {
     var names = Object.create(null);
@@ -311,7 +321,7 @@
       var providerId = text(provider.id);
       providerModels(provider).forEach(function (model) { add(providerId, model, true); });
     });
-    // Provider snapshots can be short; the catalog carries the full model list.
+
     asArray(state && state.catalog && state.catalog.models).forEach(function (model) {
       add("", model, false);
     });
@@ -537,9 +547,9 @@
     });
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Providers, models, agents, limits, account                          */
-  /* ------------------------------------------------------------------ */
+
+
+
 
   function buildProviderRows(state, totalTokens, names) {
     var merged = Object.create(null);
@@ -630,8 +640,8 @@
   }
 
   function buildAgentSummary(state, names) {
-    // Match the Overview / Live agents universe: local process-scan entries are
-    // machine processes, not Harbor sessions.
+
+
     var agents = asArray(state && state.agents).filter(function (agent) {
       if (!isRecord(agent)) return false;
       var source = text(agent.source).toLowerCase();
@@ -760,9 +770,91 @@
     };
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Public data builder                                                 */
-  /* ------------------------------------------------------------------ */
+  function roundMoney(value) {
+    return Math.round(nonNegative(value) * 1e6) / 1e6;
+  }
+
+  function buildSpendingSummary(state) {
+    var rows = [];
+    var spentUsd = 0;
+    var savedUsd = 0;
+    var spentKnown = false;
+    var savedKnown = false;
+    var freebuffIncluded = false;
+    var freebuffSpentUsd = 0;
+    var freebuffSavedUsd = 0;
+
+    asArray(state && state.providers).forEach(function (provider) {
+      if (!isRecord(provider)) return;
+      var id = text(provider.id) || text(provider.name) || "provider";
+      var name = text(provider.name) || id;
+      var isFreebuff = keyOf(id) === "freebuff" || keyOf(name) === "freebuff";
+      var models = asArray(provider.models);
+      var spent = numberValue(provider.costUsd);
+      if (spent !== null && spent < 0) spent = null;
+      if (spent === null && isRecord(provider.ccusage)) {
+        var ccusageCost = numberValue(provider.ccusage.totalCost);
+        if (ccusageCost !== null && ccusageCost >= 0) spent = ccusageCost;
+      }
+      if (spent === null) {
+        var modelCosts = models.map(function (model) {
+          return isRecord(model) ? numberValue(model.costUsd) : null;
+        }).filter(function (value) {
+          return value !== null && value >= 0;
+        });
+        if (modelCosts.length) {
+          spent = modelCosts.reduce(function (sum, value) { return sum + value; }, 0);
+        }
+      }
+
+      var saved = null;
+      if (isFreebuff) {
+        var usage = isRecord(provider.accountUsage) ? provider.accountUsage : null;
+        var lifetime = usage && isRecord(usage.lifetime) ? usage.lifetime : null;
+        var lifetimeSaved = lifetime ? numberValue(lifetime.costUsd) : null;
+        if (lifetimeSaved !== null && lifetimeSaved >= 0) saved = lifetimeSaved;
+        freebuffIncluded = true;
+        if (spent === null) spent = 0;
+        freebuffSpentUsd = spent;
+        if (saved !== null) {
+          freebuffSavedUsd = saved;
+          savedKnown = true;
+        }
+      }
+
+      if (spent !== null) {
+        spentUsd += spent;
+        spentKnown = true;
+      }
+      if (saved !== null) {
+        savedUsd += saved;
+        savedKnown = true;
+      }
+      rows.push({
+        id: id,
+        name: name,
+        models: models.length,
+        spentUsd: spent,
+        savedUsd: saved,
+        freebuff: isFreebuff
+      });
+    });
+
+    return {
+      spentUsd: roundMoney(spentUsd),
+      savedUsd: roundMoney(savedUsd),
+      spentKnown: spentKnown,
+      savedKnown: savedKnown,
+      freebuffIncluded: freebuffIncluded,
+      freebuffSpentUsd: roundMoney(freebuffSpentUsd),
+      freebuffSavedUsd: roundMoney(freebuffSavedUsd),
+      providers: rows
+    };
+  }
+
+
+
+
 
   function buildAnalytics(state) {
     var source = isRecord(state) ? state : {};
@@ -822,6 +914,7 @@
     var models = buildModelSummary(source, names);
     var limits = buildLimitSummary(source, names);
     var freebuff = buildFreebuffSummary(source);
+    var spending = buildSpendingSummary(source);
 
     return {
       generatedAt: text(source.generatedAt) || null,
@@ -857,6 +950,7 @@
       models: models,
       limits: limits,
       freebuff: freebuff,
+      spending: spending,
       tokenDays: tokenDayData.days,
       tokenDaySummary: {
         activeModels: tokenDayData.activeModels,
@@ -865,9 +959,9 @@
     };
   }
 
-  /* ------------------------------------------------------------------ */
-  /* DOM helpers                                                         */
-  /* ------------------------------------------------------------------ */
+
+
+
 
   function createElement(doc, tag, className, content) {
     var node = doc.createElement(tag);
@@ -1044,9 +1138,9 @@
     return sign + formatPercent(Math.abs(trend.percent)) + " vs yesterday";
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Renderer                                                            */
-  /* ------------------------------------------------------------------ */
+
+
+
 
   function render(container, state, options) {
     if (!container || typeof container.appendChild !== "function") return null;
@@ -1073,7 +1167,7 @@
 
     var grid = createElement(doc, "div", "ov-grid");
 
-    /* KPI strip */
+
     var kpiCard = card(doc, "Token volume", plural(tokens.sources, "provider") + " reporting");
     kpiCard.className += " ov-card-wide";
     var kpiGrid = createElement(doc, "div", "ov-kpi-grid");
@@ -1113,7 +1207,93 @@
     kpiCard.appendChild(kpiGrid);
     grid.appendChild(kpiCard);
 
-    /* Daily spark */
+
+    var spend = data.spending;
+    var spendCard = card(doc, "Model spend", "Spent vs saved · Freebuff included");
+    spendCard.className += " ov-card-wide";
+    var spendLayout = createElement(doc, "div", "ov-spend");
+    var spendMain = createElement(doc, "div", "ov-spend-main");
+    var spendToggle = createElement(doc, "div", "ov-spend-toggle");
+    spendToggle.setAttribute("role", "group");
+    spendToggle.setAttribute("aria-label", "Cost view");
+    var spentChoice = createElement(doc, "button", "ov-spend-choice", "Spent");
+    spentChoice.setAttribute("type", "button");
+    spentChoice.setAttribute("data-spend-view", "spent");
+    var savedChoice = createElement(doc, "button", "ov-spend-choice", "Saved");
+    savedChoice.setAttribute("type", "button");
+    savedChoice.setAttribute("data-spend-view", "saved");
+    spendToggle.appendChild(spentChoice);
+    spendToggle.appendChild(savedChoice);
+    spendMain.appendChild(spendToggle);
+    var spendValue = createElement(doc, "span", "ov-spend-value");
+    spendMain.appendChild(spendValue);
+    var spendLabel = createElement(doc, "span", "ov-spend-label");
+    spendMain.appendChild(spendLabel);
+    var spendMeta = createElement(doc, "span", "ov-spend-meta");
+    spendMain.appendChild(spendMeta);
+    spendLayout.appendChild(spendMain);
+    var spendBreakdown = createElement(doc, "div", "ov-spend-breakdown");
+    spendLayout.appendChild(spendBreakdown);
+    spendCard.appendChild(spendLayout);
+    grid.appendChild(spendCard);
+
+    function paintSpend(view) {
+      var mode = view === "saved" ? "saved" : "spent";
+      var saved = mode === "saved";
+      spentChoice.className = "ov-spend-choice" + (saved ? "" : " is-active");
+      savedChoice.className = "ov-spend-choice" + (saved ? " is-active" : "");
+      spentChoice.setAttribute("aria-pressed", String(!saved));
+      savedChoice.setAttribute("aria-pressed", String(saved));
+      var value = saved ? spend.savedUsd : spend.spentUsd;
+      var known = saved ? spend.savedKnown : spend.spentKnown;
+      spendValue.textContent = known ? formatSpend(value) : "—";
+      spendValue.setAttribute("title", known ? formatSpend(value) + (saved ? " saved" : " spent") : "No cost data reported");
+      spendLabel.textContent = saved ? "Saved" : "Spent";
+      if (saved) {
+        spendMeta.textContent = spend.freebuffIncluded
+          ? (spend.savedKnown ? "Freebuff account saved vs Claude Code API prices" : "Freebuff account saved data not reported")
+          : "Freebuff not reported";
+      } else {
+        spendMeta.textContent = "Reported model costs" + (spend.freebuffIncluded
+          ? " · Freebuff included" + (spend.freebuffSavedUsd > 0 ? " (" + formatSpend(spend.freebuffSavedUsd) + " saved)" : "")
+          : " · Freebuff not reported");
+      }
+      spendBreakdown.textContent = "";
+      var rows = spend.providers.filter(function (provider) {
+        return saved ? provider.savedUsd !== null : provider.spentUsd !== null;
+      });
+      if (!rows.length) {
+        spendBreakdown.appendChild(emptyState(doc, saved ? "No saved amounts reported." : "No model costs reported."));
+        return;
+      }
+      rows.forEach(function (provider) {
+        var row = createElement(doc, "div", "ov-spend-row");
+        row.appendChild(createElement(doc, "span", "ov-spend-row-name", provider.name));
+        var meta = provider.freebuff
+          ? (saved ? "Freebuff included" : "Freebuff included · " + (provider.savedUsd !== null ? "saved " + formatSpend(provider.savedUsd) : "saved not reported"))
+          : (provider.models > 0 ? plural(provider.models, "model") : "Usage reported");
+        row.appendChild(createElement(doc, "span", "ov-spend-row-meta", meta));
+        row.appendChild(createElement(doc, "span", "ov-spend-row-value", formatSpend(saved ? provider.savedUsd : provider.spentUsd)));
+        spendBreakdown.appendChild(row);
+      });
+    }
+
+    function chooseSpend(view, notify) {
+      paintSpend(view);
+      if (notify && options && typeof options.onSpendViewChange === "function") {
+        options.onSpendViewChange(view === "saved" ? "saved" : "spent");
+      }
+    }
+
+    if (typeof spentChoice.addEventListener === "function") {
+      spentChoice.addEventListener("click", function () { chooseSpend("spent", true); });
+    }
+    if (typeof savedChoice.addEventListener === "function") {
+      savedChoice.addEventListener("click", function () { chooseSpend("saved", true); });
+    }
+    paintSpend(options && options.spendView === "saved" ? "saved" : "spent");
+
+
     var sparkCard = card(doc, "Daily tokens", formatRange(tokens.daily));
     if (tokens.sevenDayTotal > 0) {
       sparkCard.appendChild(buildSpark(doc, data, compactValue));
@@ -1132,7 +1312,7 @@
     }
     grid.appendChild(sparkCard);
 
-    /* Provider share */
+
     var shareCard = card(doc, "Provider share", tokens.total > 0
       ? "By tokens, " + plural(data.providers.length, "provider")
       : "No provider tokens");
@@ -1155,7 +1335,7 @@
     }
     grid.appendChild(shareCard);
 
-    /* Tokens by day */
+
     var dayCard = card(doc, "Tokens by day", data.tokenDays.length
       ? "dd/mm/yy · " + plural(data.tokenDaySummary.dayCount, "day") + " · " + plural(data.tokenDaySummary.activeModels, "model") + " used"
       : "dd/mm/yy · no daily history");
@@ -1219,7 +1399,7 @@
     }
     grid.appendChild(dayCard);
 
-    /* Agents */
+
     var agentNote = data.agents.total
       ? plural(data.agents.total, "agent") + (data.agents.busiestProvider
         ? " · busiest " + data.agents.busiestProvider.name + " (" + formatInteger(data.agents.busiestProvider.count) + ")"
@@ -1239,7 +1419,7 @@
     }
     grid.appendChild(agentCard);
 
-    /* Token composition */
+
     var compositionCard = card(doc, "Token composition", tokens.total > 0
       ? "Share of reported totals"
       : "No breakdown reported");
@@ -1260,7 +1440,7 @@
     }
     grid.appendChild(compositionCard);
 
-    /* Limits */
+
     var limitNote = data.limits.theos
       ? data.limits.theos.providerName + " Theos"
       : data.limits.alerts.length
@@ -1309,7 +1489,7 @@
     }
     grid.appendChild(limitCard);
 
-    /* Freebuff account */
+
     var accountCard = card(doc, "Freebuff account", data.freebuff
       ? "Lifetime usage and streak"
       : "No account data");

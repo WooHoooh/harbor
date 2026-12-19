@@ -1,12 +1,12 @@
-/* Harbor audio background layer — 48 reactive bars behind the app.
- *
- * Stacking matches vanta-bg.css: both #vantaBg and #audioBg are fixed at
- * z-index 0 with no pointer events, while body > .app sits at z-index 1 (see
- * vanta-bg.css). Every page control and text therefore paints above the bars.
- * The vanta dot layer is hidden while the visualizer is active via
- * html.has-audio-bg, which app.js toggles when sound is detected and the
- * "Visualizer" choice is selected.
- */
+
+
+
+
+
+
+
+
+
 
 #audioBg.audio-bg {
   position: fixed;

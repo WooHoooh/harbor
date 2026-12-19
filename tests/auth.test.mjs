@@ -1,6 +1,6 @@
-// Tests for auth.mjs + scripts/set-pin.mjs. Uses temp data dirs only;
-// never touches the real data/auth.json. Fake clock via createAuth({now})
-// so the 60s lockout and 30-day expiry are tested without sleeping.
+
+
+
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,8 +18,8 @@ const PIN = '0000';
 const WRONG = '1357';
 const NEW_PIN = '9753';
 const T0 = Date.parse('2025-01-01T00:00:00.000Z');
-// Fast scrypt for most tests; pin records store their own params, so a
-// default-strength hash still verifies. One test exercises the defaults.
+
+
 const FAST = { N: 1024, r: 8, p: 1, keylen: 32 };
 
 function makeHarness(t, { scrypt = FAST } = {}) {
@@ -41,7 +41,7 @@ function reqWith(cookies = {}) {
   return { headers: cookie ? { cookie } : {} };
 }
 
-// Turns a setCookies array into the Cookie header a browser would send back.
+
 function cookieHeaderFrom(setCookies) {
   const jar = {};
   for (const c of setCookies || []) {
@@ -53,7 +53,7 @@ function cookieHeaderFrom(setCookies) {
   return jar;
 }
 
-// status() -> device cookie, then login() with the real PIN.
+
 function loginOk(h, { ip = '127.0.0.1', userAgent = 'test-agent' } = {}) {
   const st = h.auth.status(reqWith());
   const deviceId = st.deviceId;
@@ -102,7 +102,7 @@ test('set-pin (env): writes hashed config, never prints the PIN, preserves state
   assert.equal(verifyPin(WRONG, cfg.pin), false);
   assert.ok(!readFileSync(h.configPath, 'utf8').includes(PIN), 'no plaintext PIN at rest');
 
-  // Establish a device + session, then rotate the PIN without --reset.
+
   const st = h.auth.status(reqWith());
   const login = h.auth.login({ pin: PIN, deviceId: st.deviceId, ip: '127.0.0.1' });
   assert.equal(login.ok, true);
@@ -143,11 +143,11 @@ test('hashPin/verifyPin helpers: defaults, format validation, no plaintext', () 
   assert.equal(isValidPin('123456789'), false);
   assert.equal(isValidPin('12a4'), false);
   assert.equal(isValidPin(2468), false, 'numeric PIN must be rejected');
-  const record = hashPin(PIN); // default-strength scrypt
+  const record = hashPin(PIN);
   assert.equal(verifyPin(PIN, record), true);
   assert.equal(verifyPin(WRONG, record), false);
   assert.equal(JSON.stringify(record).includes(PIN), false);
-  // Different salts per hash.
+
   assert.notEqual(hashPin(PIN, { scrypt: FAST }).salt, hashPin(PIN, { scrypt: FAST }).salt);
 });
 
@@ -166,7 +166,7 @@ test('device cookie: stable UDID, correct attributes, no rotation on later visit
   assert.equal(second.deviceId, first.deviceId);
   assert.deepEqual(second.setCookies, []);
 
-  // A malformed device cookie is replaced with a fresh UDID.
+
   const replaced = h.auth.status(reqWith({ harbor_device: 'not-a-uuid' }));
   assert.notEqual(replaced.deviceId, 'not-a-uuid');
   assert.match(replaced.deviceId, /^[0-9a-f-]{36}$/);
@@ -189,13 +189,13 @@ test('wrong PIN: generic error with attemptsRemaining, then 60s lockout per IP',
       return true;
     });
   }
-  // 5th failure trips the lockout.
+
   assert.throws(attempt(WRONG), (err) => err.status === 401 && err.attemptsRemaining === 0 && err.retryAfter === 60);
-  // Even the correct PIN is refused while locked.
+
   assert.throws(attempt(PIN), (err) => err.status === 429 && err.code === 'rate_limited' && err.retryAfter > 0 && err.retryAfter <= 60);
-  // A different IP is not locked out.
+
   assert.equal(h.auth.login({ pin: PIN, deviceId, ip: '10.0.0.10' }).ok, true);
-  // After the lockout window (fake clock), the correct PIN works again.
+
   h.advance(61_000);
   assert.equal(h.auth.login({ pin: PIN, deviceId, ip: '10.0.0.9' }).ok, true);
 });
@@ -209,12 +209,12 @@ test('wrong PIN: lockout stays per IP when device IDs rotate', (t) => {
       (err) => err.status === 401 && err.code === 'invalid_pin',
     );
   }
-  // A fresh device UUID from the same IP is locked out, even with the right PIN.
+
   assert.throws(
     () => h.auth.login({ pin: PIN, deviceId: randomUUID(), ip: '10.1.1.1' }),
     (err) => err.status === 429 && err.code === 'rate_limited',
   );
-  // Another IP is unaffected.
+
   assert.equal(h.auth.login({ pin: PIN, deviceId: randomUUID(), ip: '10.1.1.2' }).ok, true);
 });
 
@@ -234,7 +234,7 @@ test('status: anonymous probes do not register devices; login does', (t) => {
 });
 
 test('login + session cookie: HttpOnly/SameSite, 32-byte token, only its hash at rest', (t) => {
-  const h = makeHarness(t, { scrypt: undefined }); // exercise default scrypt params
+  const h = makeHarness(t, { scrypt: undefined });
   runSetPin(h, { envPin: PIN });
   const { deviceId, login, sessionJar } = loginOk(h);
   assert.equal(login.authenticated, true);
@@ -277,11 +277,11 @@ test('authenticate: requires session + matching device cookie; status reflects i
   assert.deepEqual({ configured: st.configured, authenticated: st.authenticated, deviceId: st.deviceId },
     { configured: true, authenticated: true, deviceId });
 
-  // Session cookie alone (device cookie dropped) is not enough.
+
   assert.equal(h.auth.authenticate(reqWith({ harbor_session: sessionJar.harbor_session })).authenticated, false);
-  // Device cookie alone is not enough.
+
   assert.equal(h.auth.authenticate(reqWith({ harbor_device: deviceId })).authenticated, false);
-  // Tampered token is not enough.
+
   assert.equal(h.auth.authenticate(reqWith({ harbor_device: deviceId, harbor_session: `${sessionJar.harbor_session}x` })).authenticated, false);
 });
 
@@ -292,9 +292,9 @@ test('device binding: a session does not authenticate under a different device',
   const otherDevice = randomUUID();
   const foreign = reqWith({ harbor_device: otherDevice, harbor_session: sessionJar.harbor_session });
   assert.equal(h.auth.authenticate(foreign).authenticated, false);
-  // The rightful pairing still works.
+
   assert.equal(h.auth.authenticate(authedReq({ deviceId, sessionJar })).authenticated, true);
-  // Login without a deviceId is rejected (login requires the exact UDID).
+
   assert.throws(() => h.auth.login({ pin: PIN, ip: '127.0.0.1' }), (err) => err.status === 400 && err.code === 'device_required');
   assert.throws(() => h.auth.login({ pin: PIN, deviceId: 'nope', ip: '127.0.0.1' }), (err) => err.status === 400);
 });
@@ -312,10 +312,10 @@ test('logout: server-side invalidation, clears only the session cookie', (t) => 
   assert.match(out.setCookies[0], /Max-Age=0/);
   assert.ok(!out.setCookies[0].includes('harbor_device'), 'device cookie is kept');
 
-  // Presenting the old cookies no longer authenticates.
+
   assert.equal(h.auth.authenticate(req).authenticated, false);
   assert.equal(h.auth.status(req).authenticated, false);
-  // Logout is idempotent.
+
   assert.equal(h.auth.logout(reqWith()).setCookies.length, 1);
 });
 
@@ -328,17 +328,17 @@ test('changePin: rehashes, rejects wrong current PIN, invalidates other sessions
   const reqA = authedReq({ deviceId: a.deviceId, sessionJar: a.sessionJar });
   const reqB = authedReq({ deviceId: a.deviceId, sessionJar: bJar });
 
-  // Unauthenticated callers cannot change the PIN.
+
   assert.throws(
     () => h.auth.changePin({ currentPin: PIN, newPin: NEW_PIN, req: reqWith({ harbor_device: a.deviceId }) }),
     (err) => err.status === 401 && err.code === 'unauthenticated',
   );
-  // Wrong current PIN: generic error, PIN unchanged.
+
   assert.throws(
     () => h.auth.changePin({ currentPin: WRONG, newPin: NEW_PIN, req: reqA }),
     (err) => err.status === 401 && err.code === 'invalid_pin',
   );
-  // Malformed new PIN.
+
   assert.throws(
     () => h.auth.changePin({ currentPin: PIN, newPin: '12a', req: reqA }),
     (err) => err.status === 400 && err.code === 'invalid_pin_format',
@@ -347,11 +347,11 @@ test('changePin: rehashes, rejects wrong current PIN, invalidates other sessions
   const changed = h.auth.changePin({ currentPin: PIN, newPin: NEW_PIN, req: reqA });
   assert.deepEqual(changed, { ok: true, setCookies: [] });
 
-  // The session that made the change stays valid; the other session is gone.
+
   assert.equal(h.auth.authenticate(reqA).authenticated, true);
   assert.equal(h.auth.authenticate(reqB).authenticated, false);
 
-  // Old PIN no longer works; new PIN does.
+
   assert.throws(() => h.auth.login({ pin: PIN, deviceId: a.deviceId, ip: '127.0.0.2' }), (err) => err.status === 401);
   assert.equal(h.auth.login({ pin: NEW_PIN, deviceId: a.deviceId, ip: '127.0.0.2' }).ok, true);
   assert.ok(!readFileSync(h.configPath, 'utf8').includes(NEW_PIN));
@@ -375,7 +375,7 @@ test('securityInfo: lists devices with current flag, leaks no secrets', (t) => {
   assert.ok(!text.includes(a.sessionJar.harbor_session));
   assert.ok(!text.includes('tokenHash') && !text.includes('scrypt') && !text.includes(PIN));
 
-  // No cookies -> no current device, but the registry is still listed.
+
   const anon = h.auth.securityInfo(reqWith());
   assert.equal(anon.deviceId, null);
   assert.equal(anon.devices.length, 2);
@@ -389,7 +389,7 @@ test('sessions expire after 30 days (fake clock)', (t) => {
   const req = authedReq({ deviceId, sessionJar });
   h.advance(29 * 24 * 60 * 60 * 1000);
   assert.equal(h.auth.authenticate(req).authenticated, true);
-  h.advance(2 * 24 * 60 * 60 * 1000); // day 31
+  h.advance(2 * 24 * 60 * 60 * 1000);
   assert.equal(h.auth.authenticate(req).authenticated, false);
   const cfg = JSON.parse(readFileSync(h.configPath, 'utf8'));
   assert.equal(cfg.sessions.length, 0, 'expired sessions are pruned');

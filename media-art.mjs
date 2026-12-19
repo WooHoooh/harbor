@@ -1,9 +1,9 @@
-// Cover art lookup for the Harbor now-playing widget.
-//
-// The browser never requests remote images. When a track changes, the local
-// server searches YouTube Music (with an iTunes Search fallback), downloads the
-// square cover artwork and returns it inline as a data: URL. Results are cached
-// in memory so repeat polls and repeated tracks do not hit the network again.
+
+
+
+
+
+
 
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_MISS_TTL_MS = 10 * 60 * 1000;
@@ -31,8 +31,8 @@ export function normalizeLookupText(value) {
 export function upgradeYouTubeThumbnail(url) {
   const clean = typeof url === 'string' ? url.trim() : '';
   if (!/^https:\/\//i.test(clean)) return '';
-  // YouTube Music song thumbnails end in a size preset such as
-  // "=w120-h120-l90-rj"; request a 400px square for the widget instead.
+
+
   if (/=w\d+-h\d+[^/]*$/i.test(clean)) return clean.replace(/=w\d+-h\d+[^/]*$/i, '=w400-h400-l90-rj');
   return clean;
 }
@@ -84,8 +84,8 @@ export function findYouTubeMusicArtwork(data, title, artist) {
       if (resultTitle === wantedTitle) score = 6;
       else if (wantedTitle.length >= 4 && resultTitle.startsWith(wantedTitle + ' ')) score = 3;
       if (score > 0 && (kind === 'song' || kind === 'video' || kind === 'single' || kind === 'album' || kind === 'ep')) {
-        // Album and single cards carry the same square cover as the song row and
-        // are often the only result for a new or unreleased track.
+
+
         if (kind === 'song') score += 3;
         else if (kind === 'single' || kind === 'album' || kind === 'ep') score += 2;
         const subtitle = normalizeLookupText(columnText(columns[1]));
@@ -229,7 +229,7 @@ export function createArtworkResolver(options = {}) {
         artwork = await fetchImageDataUrl(youtubeUrl, fetchImpl, timeoutMs);
         if (artwork) source = 'YouTube Music';
       }
-    } catch { /* try the next source */ }
+    } catch {   }
     if (!artwork) {
       try {
         const itunesUrl = await searchITunes(query, title, artist, fetchImpl, timeoutMs);
@@ -237,7 +237,7 @@ export function createArtworkResolver(options = {}) {
           artwork = await fetchImageDataUrl(itunesUrl, fetchImpl, timeoutMs);
           if (artwork) source = 'iTunes';
         }
-      } catch { /* no artwork available */ }
+      } catch {   }
     }
     return { artwork, source };
   }

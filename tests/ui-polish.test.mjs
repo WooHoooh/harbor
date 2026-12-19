@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks for the polish pass: token bars, screenshot-stable views, visualizer
-// stacking, media widget resilience, cover art wiring and the test PIN.
+
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -161,14 +161,14 @@ test('music widget matches the app palette, can be dragged, and can be hidden in
   assert.match(setting, /const enabled = app\.prefs\.musicWidget !== false/);
   assert.match(setting, /widget\.hidden = !enabled/);
   assert.match(polish, /\.music-widget\[hidden\]\s*\{[^}]*display:\s*none !important/);
-  const chatWidget = polish.slice(polish.indexOf('/* Active chats lift the widget above the composer'), polish.indexOf('@media (max-width: 980px)'));
+  const chatWidget = polish.slice(polish.indexOf('body:has(.chat-layout) .music-widget'), polish.indexOf('@media (max-width: 980px)'));
   assert.match(chatWidget, /body:has\(\.chat-layout\) \.music-widget\s*\{[^}]*bottom:\s*170px/, 'active chats must clear the composer');
   assert.match(chatWidget, /body:has\(\.chat-home\) \.music-widget\s*\{[^}]*bottom:\s*24px/, 'chat home must keep the normal bottom-right corner and never cover Send');
   const mobileChatWidget = polish.slice(polish.indexOf('@media (max-width: 980px)'), polish.indexOf('@media (max-width: 480px)'));
   assert.match(mobileChatWidget, /body:has\(\.chat-layout\) \.music-widget\s*\{[^}]*bottom:\s*calc\(142px \+ env\(safe-area-inset-bottom\)\)/, 'narrow active chats must clear the stacked composer');
   assert.match(mobileChatWidget, /body:has\(\.chat-home\) \.music-widget\s*\{[^}]*bottom:\s*calc\(142px \+ env\(safe-area-inset-bottom\)\)/, 'narrow chat home must clear the composer and Send button');
   const poll = app.slice(app.indexOf('async function pollMedia'), app.indexOf('async function triggerMediaAction'));
-  assert.match(poll, /app\.prefs\.musicWidget === false/, 'polling must pause while the widget is hidden');
+  assert.match(poll, /app\.prefs\.musicWidget === false && !audioAutoEqualizerOn\(\)/, 'polling pauses only when the widget is hidden and auto equalizer is off');
   assert.match(app, /function startMediaPolling\(\)[\s\S]*?applyMusicWidgetSetting\(\);[\s\S]*?pollMedia\(\);/);
   assert.match(app, /function init\(\)[\s\S]*?applyMusicWidgetSetting\(\);[\s\S]*?setupMusicWidgetDrag\(\);/);
 });

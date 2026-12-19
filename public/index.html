@@ -135,6 +135,9 @@
             <span class="icon" data-icon="refresh" aria-hidden="true"></span>
             <span class="btn-text">Refresh</span>
           </button>
+          <button class="icon-btn audio-bg-toggle" id="audioBgToggle" type="button" aria-label="Audio background off" aria-pressed="false" title="Audio background off">
+            <span class="icon" data-icon="audioBars" aria-hidden="true"></span>
+          </button>
           <button class="icon-btn" type="button" data-open-settings aria-label="Open settings" title="Settings">
             <span class="icon" data-icon="settings" aria-hidden="true"></span>
           </button>
@@ -150,39 +153,30 @@
   </div>
 
   <template id="settingsTemplate">
-    <section class="appearance-row" aria-labelledby="sidebarLabel">
-      <div>
-        <p class="setting-label" id="sidebarLabel">Sidebar</p>
-        <p class="setting-note">On desktop, fold the sidebar to a slim icon rail. Also available from the sidebar button or the sidebar keybind.</p>
-      </div>
-      <div class="theme-switch" role="group" aria-label="Sidebar state">
-        <button type="button" data-sidebar-choice="expanded" aria-pressed="true">Expanded</button>
-        <button type="button" data-sidebar-choice="collapsed" aria-pressed="false">Minimal</button>
-      </div>
-    </section>
-
-    <section class="settings-card" aria-labelledby="connectionsTitle">
+    <section class="settings-card connections-card" aria-labelledby="connectionsTitle">
       <div class="drawer-section-head">
         <h3 class="setting-label" id="connectionsTitle">Connections</h3>
-        <p class="drawer-intro">Provider credentials stay on the local server. OpenCode runs locally without an AI API key; add one only for OpenCode GO. OpenCode is not used by + Agents.</p>
+        <p class="drawer-intro">Pick a provider from the rail. Custom providers can use the OpenAI or Anthropic SDK and never need an API key.</p>
       </div>
-      <div id="connectionsBody" class="connection-stack"></div>
-    </section>
-
-    <section class="settings-card add-provider-section" aria-labelledby="addProviderTitle">
-      <div class="drawer-section-head">
-        <h3 class="setting-label" id="addProviderTitle">Add provider</h3>
+      <div class="connections-rail-layout">
+        <div id="connectionsRail" class="connections-rail" role="tablist" aria-label="Providers"></div>
+        <div class="connections-panel">
+          <div id="connectionsBody" class="connection-detail"></div>
+          <div id="addProviderPanel" class="add-provider-panel" hidden>
+            <h4 class="connection-panel-title">Add provider</h4>
+            <div id="providerChoices" class="provider-choices"></div>
+            <form id="customProviderForm" class="custom-provider-form">
+              <h4>Custom provider</h4>
+              <div class="form-field"><label for="customProviderName">Name</label><input id="customProviderName" name="name" autocomplete="off" required placeholder="Provider name…"></div>
+              <div class="form-field"><label for="customProviderProtocol">SDK</label><select id="customProviderProtocol" name="protocol"><option value="openai">OpenAI SDK</option><option value="anthropic">Anthropic SDK</option></select></div>
+              <div class="form-field"><label for="customProviderUrl">Base URL</label><input id="customProviderUrl" name="baseUrl" type="url" autocomplete="url" placeholder="https://example.com…"></div>
+              <div class="form-field" id="customProviderKeyField"><label for="customProviderKey">API key (optional)</label><input id="customProviderKey" name="apiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Leave empty if no key is needed"></div>
+              <p id="customProviderMessage" class="connection-message" role="status" aria-live="polite" hidden></p>
+              <button class="btn btn-sm" id="customProviderSubmit" type="submit">Add custom provider</button>
+            </form>
+          </div>
+        </div>
       </div>
-      <div id="providerChoices" class="provider-choices"></div>
-      <form id="customProviderForm" class="custom-provider-form">
-        <h4>Custom provider</h4>
-        <div class="form-field"><label for="customProviderName">Name</label><input id="customProviderName" name="name" autocomplete="off" required placeholder="Provider name…"></div>
-        <div class="form-field"><label for="customProviderMode">Connection type</label><select id="customProviderMode" name="mode"><option value="apiKey">API key</option><option value="local">Local</option></select></div>
-        <div class="form-field"><label for="customProviderUrl">Base URL</label><input id="customProviderUrl" name="baseUrl" type="url" autocomplete="url" placeholder="https://example.com…"></div>
-        <div class="form-field" id="customProviderKeyField"><label for="customProviderKey">API key</label><input id="customProviderKey" name="apiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste a key…"></div>
-        <p id="customProviderMessage" class="connection-message" role="status" aria-live="polite" hidden></p>
-        <button class="btn btn-sm" id="customProviderSubmit" type="submit">Add custom provider</button>
-      </form>
     </section>
 
     <section class="settings-card settings-security" aria-labelledby="securityTitle">

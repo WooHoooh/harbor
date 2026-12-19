@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks for chat Markdown formatting, chat page styling, and the removed
-// app-title rename controls. The renderer runs against a tiny fake DOM.
+
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

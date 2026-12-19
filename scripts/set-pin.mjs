@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// Initialize/reset the Harbor PIN in data/auth.json.
-//
-// PIN source (first match wins):
-//   1. HARBOR_PIN environment variable
-//   2. first positional CLI argument (scripts/set-pin.mjs <pin>)
-//   3. interactive stdin prompt (no echo on a TTY; first line when piped)
-//
-// Flags:
-//   --reset   also clear all registered devices and sessions
-//             (default: preserve devices/sessions from the existing config)
-//
-// The PIN is never printed. Data directory: $HARBOR_DATA_DIR or <root>/data.
-// The config is written atomically with mode 0600 via auth.mjs helpers.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,9 +32,9 @@ function fail(message, exitCode = 1) {
   process.exit(exitCode);
 }
 
-// Reads one PIN line from stdin without echoing it. On a TTY each keystroke
-// is consumed silently (backspace supported, Ctrl-C aborts); when piped, the
-// first line is used.
+
+
+
 function promptPinFromStdin() {
   return new Promise((resolve, reject) => {
     const input = process.stdin;
@@ -71,7 +71,7 @@ function promptPinFromStdin() {
           resolve(value);
           return;
         }
-        if (ch === '\x03') { // Ctrl-C
+        if (ch === '\x03') {
           cleanup();
           process.stderr.write('\n');
           process.exit(130);
@@ -104,7 +104,7 @@ async function main() {
   pin = String(pin).trim();
 
   if (!isValidPin(pin)) {
-    // Deliberately generic: never echo the rejected value.
+
     fail('Error: PIN must be 4-8 digits', 2);
   }
 
@@ -113,7 +113,7 @@ async function main() {
   if (!reset) {
     try {
       const existing = loadAuthConfig();
-      if (existing) config = existing; // preserves devices + sessions
+      if (existing) config = existing;
     } catch (err) {
       if (err instanceof AuthError && err.code === 'config_invalid') {
         fail('Error: existing auth config is unreadable; re-run with --reset to replace it', 1);

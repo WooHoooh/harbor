@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Checks that background polls keep an unchanged view in place and rebuild
-// changed views quietly, without entrance animations or a delayed scroll jump.
-// Run: node tests/refresh-stability.test.mjs
+
+
+
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

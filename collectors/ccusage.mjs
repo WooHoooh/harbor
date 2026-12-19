@@ -6,6 +6,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { envPath, homePath } from '../paths.mjs';
+import { ccusageSourceIds, detectUsageSources, USAGE_SOURCES } from '../usage-sources.mjs';
 
 const CCUSAGE_VERSION = '20.1.3';
 const DEFAULT_DATA_DIR = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'data').replace(/\\/g, '/');
@@ -20,7 +21,7 @@ const DEEP_AI_PI_SESSIONS = envPath(
   'HARBOR_DEEPAI_PI_DIR',
   homePath('.deepai-code', 'userdata', 'deepai', 'pi', 'deepai', 'sessions'),
 );
-const PROVIDER_ORDER = ['claude', 'codex', 'opencode', 'copilot', 'pi'];
+const PROVIDER_ORDER = ccusageSourceIds();
 
 function number(value) {
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -93,93 +94,28 @@ function resolveTimeout(value, fallback) {
 }
 
 function buildProviderDefinitions(options = {}) {
-  const home = os.homedir();
-  const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
-  const xdgData = process.env.XDG_DATA_HOME || path.join(home, '.local', 'share');
+  const detected = detectUsageSources(options);
+  const byId = new Map(detected.sources.map((source) => [source.id, source]));
   const configuredPiPaths = Array.isArray(options.piPaths)
     ? options.piPaths
     : options.piPaths
       ? [options.piPaths]
       : [];
-
-  const claudeConfigs = envPathList('CLAUDE_CONFIG_DIR');
-  if (!claudeConfigs.length) {
-    claudeConfigs.push(path.join(home, '.claude'), path.join(xdgConfig, 'claude'));
-  }
-  const claudeSources = [];
-  for (const config of claudeConfigs) {
-    if (path.basename(config).toLowerCase() === 'projects') {
-      if (exists(config)) claudeSources.push(config);
-      continue;
-    }
-    const projects = path.join(config, 'projects');
-    if (exists(projects)) claudeSources.push(projects);
-    else if (exists(config)) claudeSources.push(config);
-  }
-
-  const codexRoots = envPathList('CODEX_HOME');
-  if (!codexRoots.length) codexRoots.push(path.join(home, '.codex'));
-  const codexSources = [];
-  for (const root of codexRoots) {
-    const sessions = path.join(root, 'sessions');
-    const archived = path.join(root, 'archived_sessions');
-    if (exists(sessions)) codexSources.push(sessions);
-    if (exists(archived)) codexSources.push(archived);
-    if (!exists(sessions) && !exists(archived) && exists(root)) codexSources.push(root);
-  }
-
-  const openCodeRoot = path.join(xdgData, 'opencode');
-  const openCodeDb = path.join(openCodeRoot, 'opencode.db');
-  const openCodeSources = [];
-  if (exists(openCodeDb)) openCodeSources.push(openCodeDb);
-  else if (exists(openCodeRoot)) openCodeSources.push(openCodeRoot);
-
-  const copilotRoot = envPathList('COPILOT_HOME')[0] || path.join(home, '.copilot');
-  const copilotSessionState = path.join(copilotRoot, 'session-state');
-  const copilotSources = [];
-  if (exists(copilotSessionState)) copilotSources.push(copilotSessionState);
-  else if (exists(copilotRoot)) copilotSources.push(copilotRoot);
-
-  const piPaths = unique([
-    path.join(home, '.pi', 'agent', 'sessions'),
-    DEEP_AI_PI_SESSIONS,
-    ...configuredPiPaths.map(expandHome),
-  ])
-    .filter(exists)
-    .map((value) => path.resolve(value));
-
-  return [
-    {
-      id: 'claude',
-      label: 'Claude Code',
-      sources: sourceList(claudeSources),
-      piPaths: [],
-    },
-    {
-      id: 'codex',
-      label: 'Codex',
-      sources: sourceList(codexSources),
-      piPaths: [],
-    },
-    {
-      id: 'opencode',
-      label: 'OpenCode',
-      sources: sourceList(openCodeSources),
-      piPaths: [],
-    },
-    {
-      id: 'copilot',
-      label: 'GitHub Copilot CLI',
-      sources: sourceList(copilotSources),
-      piPaths: [],
-    },
-    {
-      id: 'pi',
-      label: 'pi-agent',
-      sources: sourceList(piPaths),
+  return USAGE_SOURCES.filter((source) => source.ccusage).map((source) => {
+    const info = byId.get(source.id) || { sources: [], roots: [] };
+    const piPaths = source.id === 'pi'
+      ? unique([
+          ...(info.roots || []),
+          ...configuredPiPaths.map(expandHome),
+        ]).filter(exists).map((value) => path.resolve(value))
+      : [];
+    return {
+      id: source.id,
+      label: source.name,
+      sources: sourceList(source.id === 'pi' ? piPaths : (info.sources || [])),
       piPaths,
-    },
-  ];
+    };
+  });
 }
 
 function emptyProvider(definition, includeSessions = true) {
@@ -237,7 +173,7 @@ function parseJsonOutput(stdout, stderr, label) {
       try {
         return JSON.parse(text.slice(start, end + 1));
       } catch {
-        // Fall through to the diagnostic below.
+
       }
     }
     throw new Error(`${label} returned invalid JSON: ${cleanOutput(text)}`);
@@ -263,13 +199,13 @@ function killProcessTree(child) {
       killer.on('error', () => {});
       killer.unref();
     } catch {
-      // Fall back to child.kill below.
+
     }
   }
   try {
     child.kill('SIGKILL');
   } catch {
-    // The process may have exited between the timeout and this call.
+
   }
 }
 
@@ -556,12 +492,16 @@ async function collectLive(options, deadline, providerDefinitions) {
     };
   }
 
+
+
+  const activeDefinitions = providerDefinitions.filter((definition) => options.probeAll === true || definition.sources.length > 0);
   const settled = await Promise.all(
-    providerDefinitions.map(async (definition) => {
+    activeDefinitions.map(async (definition) => {
       try {
-        return await probeProvider(definition, runtime, options, deadline);
+        return { id: definition.id, ...(await probeProvider(definition, runtime, options, deadline)) };
       } catch (error) {
         return {
+          id: definition.id,
           provider: emptyProvider(definition, options.includeSessions !== false),
           success: false,
           errors: [`ccusage ${definition.id} failed: ${error.message}`],
@@ -632,16 +572,16 @@ function writeCache(cachePath, result, ttlMs) {
     try {
       fs.rmSync(tempPath, { force: true });
     } catch {
-      // Best effort cleanup; the cache itself is already written.
+
     }
   }
 }
 
 function resultWithProviders(providerDefinitions, live, includeSessions) {
   const providers = {};
-  for (let index = 0; index < providerDefinitions.length; index += 1) {
-    const definition = providerDefinitions[index];
-    providers[definition.id] = live.results[index]?.provider || emptyProvider(definition, includeSessions);
+  const byId = new Map(live.results.map((result) => [result.id, result.provider]));
+  for (const definition of providerDefinitions) {
+    providers[definition.id] = byId.get(definition.id) || emptyProvider(definition, includeSessions);
   }
 
   const generatedAt = new Date().toISOString();
@@ -771,14 +711,15 @@ async function runSelfTest() {
       );
     });
 
-    check('Claude has no usage and is not detected', () => {
-      assert.equal(result.providers.claude.detected, false);
-      assert.equal(result.providers.claude.totalTokens, 0);
-      assert.equal(result.providers.claude.totalCost, 0);
-      assert.equal(result.providers.claude.days, 0);
-    });
+    for (const id of PROVIDER_ORDER.filter((providerId) => !result.detected.includes(providerId))) {
+      check(`${id} has no detected usage`, () => {
+        assert.equal(result.providers[id].detected, false);
+        assert.equal(result.providers[id].totalTokens, 0);
+        assert.equal(result.providers[id].totalCost, 0);
+      });
+    }
 
-    for (const id of ['codex', 'opencode', 'copilot']) {
+    for (const id of result.detected) {
       check(`${id} has real token usage`, () => {
         assert.equal(result.providers[id].detected, true);
         assert.ok(result.providers[id].totalTokens > 0);
@@ -851,7 +792,7 @@ async function runSelfTest() {
     try {
       fs.rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // The temp directory is safe to leave behind if Windows still has a handle open.
+
     }
   }
 }

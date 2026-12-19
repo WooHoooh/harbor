@@ -1,57 +1,57 @@
-/* ==========================================================================
-   Harbor redesign: full-bleed desktop workspace.
-   Loaded last, after styles.css, mobile.css, tree.css and upgrade.css.
-   Mobile breakpoints stay in mobile-fix.css; this file is desktop-first and
-   degrades to the existing styles at <= 820px.
 
-   What this file does
-   - Removes the "boxed window": no outer card margin, border, radius or
-     shadow around Chat. The view runs edge to edge below the topbar and is
-     exactly as tall as the viewport under it, so the page itself never
-     scrolls on desktop Chat.
-   - Chat is two columns: Conversations (left rail) + conversation (main).
-     Edge-to-edge hairlines instead of a floating card.
-   - "Session & usage" (the whole .chat-side-panels column: session, what is
-     happening, changes) is an off-canvas right drawer, closed by default and
-     opened with a workspace class.
-   - Messages sit in one centered reading track, the composer is pinned to the
-     bottom of the chat, and only the message list scrolls.
-   - Every other view gets a clean full-bleed content area: data views fill
-     the width while prose keeps a readable measure.
 
-   Hooks the Supervisor must add (see the report for exact snippets)
-   1. class `.workspace` on the chat view wrapper  (.view[data-view="chat"]).
-   2. `.workspace.is-session-open` - toggles the session drawer and backdrop.
-      Persist this on the workspace element only (it is destroyed on every
-      render). Also reflect state on the trigger via aria-expanded and
-      aria-controls (the aside it controls gets an id).
-   3. A trigger button `.chat-session-toggle` inside `.chat-head-actions`
-      (suggested: btn btn-sm, icon + label "Session"). Optional: place it
-      before the Refresh button. Add `.is-active` when the drawer is open.
-   4. A backdrop element `.workspace-backdrop` directly inside `.workspace`
-      (before .chat-layout), type="button", aria-label="Close session panel".
-      Click toggles is-session-open off. Escape should close it, and focus
-      should move into the drawer when opened and back to the trigger when
-      closed. Only rendered for the loaded-conversation state.
-   5. Optional: an explicit close button `.chat-session-close` inside the
-      drawer header. It is hidden unless present.
-   6. Optional: `data-applied` / `aria-pressed` on `.chat-model-new` when the
-      model picker switches the running conversation, so we can hide that
-      duplicate "New chat" button.
-   7. Inline index.html: `<link rel="stylesheet" href="redesign.css">` after
-      upgrade.css, or merge this file last into the bundle.
-   None of the above changes are required for the layout itself; hooks 1-4 are
-   what make the drawer reachable. Without them the drawer stays closed and
-   the conversation simply has no session panel (the nav "Session details"
-   command cannot reveal it either - wire it to the same class).
-   ========================================================================== */
 
-/* --------------------------------------------------------------------------
-   1. Design tokens for this layer. The light/dark palette comes from
-      styles.css; everything here derives from it so both themes stay in sync.
-      The one literal is a monochrome-aware scrim, because --scrim is black in
-      both themes and would read as a heavy grey blink in the light theme.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 :root,
 [data-theme="dark"] {
   --rd-accent-strong: var(--text);
@@ -79,8 +79,8 @@
   --rd-drawer-shadow: -32px 0 64px -44px rgba(0, 0, 0, .28);
 }
 
-/* Chat is white in the light theme and near-black in the dark theme so it
-   reads as a workspace surface, not a card on a page. */
+
+
 .view[data-view="chat"] {
   --rd-chat-bg: var(--rd-track);
   --rd-chat-soft: var(--rd-drill);
@@ -91,7 +91,7 @@
   --rd-chat-soft: #fafafa;
 }
 
-/* Reading measure shared by the chat head, messages and composer. */
+
 .view[data-view="chat"] {
   --rd-measure: 780px;
   --rd-gutter: clamp(20px, 4.2vw, 64px);
@@ -102,15 +102,15 @@
   .view[data-view="chat"] { --rd-drawer-motion: 0ms; }
 }
 
-/* --------------------------------------------------------------------------
-   2. Shell. The whole window is the workspace; the topbar stays sticky above
-      it with a hairline. No decoration added here beyond that.
-   -------------------------------------------------------------------------- */
+
+
+
+
 .app {
   min-height: 100vh;
 }
 
-/* The nav backdrop is only a mobile hook; it must not be a grid item. */
+
 .nav-backdrop {
   display: none;
 }
@@ -134,15 +134,15 @@
   white-space: nowrap;
 }
 
-/* The page gutter now shows a scrollbar; keep the icon buttons off it. */
+
 .topbar-tools {
   padding-right: 12px;
 }
 
-/* --------------------------------------------------------------------------
-   3. Main content is full-bleed. Data views fill the width; prose, intros and
-      help text get an explicit max-width so lines stay easy to read.
-   -------------------------------------------------------------------------- */
+
+
+
+
 .main-content {
   width: 100%;
   max-width: none;
@@ -159,9 +159,9 @@
   gap: 24px;
 }
 
-/* Data views use the whole content width on wide screens. Cards, tables,
-   charts and grids stretch with the window; only prose keeps a readable
-   measure. */
+
+
+
 .view > .overview-grid,
 .view > .settings-page,
 .view > .summary-strip,
@@ -176,8 +176,8 @@
   max-width: none;
 }
 
-/* Settings cards flow into two balanced columns on wide screens. The intro,
-   theme picker and footnote span the full width above and below them. */
+
+
 @media (min-width: 1500px) {
   .settings-page {
     display: block;
@@ -197,13 +197,6 @@
     column-span: all;
   }
 
-  .settings-page > .appearance-row {
-    padding: 18px 20px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--panel);
-  }
-
   .settings-page > .settings-footnote {
     margin-bottom: 0;
   }
@@ -217,7 +210,7 @@
   max-width: 920px;
 }
 
-/* Data views stay dense; prose inside them keeps a readable measure. */
+
 .panel-sub,
 .view-note p,
 .settings-page-copy,
@@ -226,22 +219,22 @@
   max-width: 64ch;
 }
 
-/* Keep text rows comfortable when the row now spans a wide viewport. */
+
 .panel-body {
   padding: 18px 0;
 }
 
-/* --------------------------------------------------------------------------
-   4. Chat workspace: fills the viewport under the topbar.
-   -------------------------------------------------------------------------- */
+
+
+
 .view[data-view="chat"] {
   flex: 1;
   min-height: 0;
   gap: 0;
 }
 
-/* The chat script inserts .chat-layout directly; tolerate a .workspace
-   wrapper too, so the hook is optional for layout. */
+
+
 .workspace,
 .view[data-view="chat"] > .chat-layout {
   position: relative;
@@ -272,8 +265,8 @@
   box-shadow: none;
 }
 
-/* The chat view owns the whole space under the topbar: no page gutter, no
-   outer scroll, no boxed card. app.js puts .is-chat on .app and .main. */
+
+
 .app.is-chat {
   height: 100vh;
   height: 100dvh;
@@ -327,10 +320,10 @@
   flex: 1 1 auto;
 }
 
-/* --------------------------------------------------------------------------
-   5. Conversations rail.
-   -------------------------------------------------------------------------- */
-/* Mobile-only controls stay hidden while the desktop rail is always visible. */
+
+
+
+
 .chat-sidebar-toggle,
 .chat-list-close {
   display: none;
@@ -364,32 +357,6 @@
   border-color: var(--rd-hairline-strong);
   background: transparent;
   font: 12px var(--sans);
-}
-
-.chat-filters {
-  padding: 0 4px;
-  gap: 4px;
-}
-
-.chat-filters .chip {
-  height: 26px;
-  padding: 0 9px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-3);
-  font: 11.5px var(--sans);
-}
-
-.chat-filters .chip:hover {
-  border-color: transparent;
-  background: var(--rd-field);
-  color: var(--text-2);
-}
-
-.chat-filters .chip[aria-pressed="true"] {
-  border-color: transparent;
-  background: var(--rd-bubble);
-  color: var(--text);
 }
 
 .chat-search {
@@ -471,9 +438,9 @@
   color: var(--text-3);
 }
 
-/* --------------------------------------------------------------------------
-   6. Conversation column.
-   -------------------------------------------------------------------------- */
+
+
+
 .chat-main {
   position: relative;
   display: flex;
@@ -556,7 +523,7 @@
   color: var(--text);
 }
 
-/* Session drawer trigger. Solid when open. */
+
 .chat-session-toggle {
   margin-left: auto;
   gap: 6px;
@@ -574,7 +541,7 @@
   color: var(--text);
 }
 
-/* Model row reads as a working toolbar, not another card. */
+
 .chat-model-bar {
   flex: none;
   gap: 8px 12px;
@@ -652,14 +619,14 @@
   color: var(--text);
 }
 
-/* The model picker already switches the model, so its duplicate affordance
-   goes away once the script marks it as applied. */
+
+
 .chat-model-new[data-applied],
 .chat-model-new[aria-pressed="true"] {
   display: none;
 }
 
-/* Live activity is one quiet line of text; it no longer looks like a banner. */
+
 .chat-live {
   flex: none;
   gap: 4px 10px;
@@ -685,10 +652,10 @@
   display: none;
 }
 
-/* --------------------------------------------------------------------------
-   7. Messages. The body is a single column now (the side panels moved to the
-      drawer), and the list is the only thing that scrolls.
-   -------------------------------------------------------------------------- */
+
+
+
+
 .chat-body {
   display: grid;
   min-height: 0;
@@ -712,7 +679,7 @@
   overscroll-behavior: contain;
 }
 
-/* One reading track: every message and the composer line up. */
+
 .chat-messages > * {
   width: 100%;
   max-width: var(--rd-measure);
@@ -852,8 +819,8 @@
   font-size: 12.5px;
 }
 
-/* Calm empty / loading states inside the big surface. Full flex shorthand so
-   they win over the upgrade.css margin rule. */
+
+
 .chat-main > .loading-state,
 .chat-main > .empty-state {
   width: 100%;
@@ -867,7 +834,7 @@
   line-height: 1.6;
 }
 
-/* New chat screen: same full-bleed surface, form gets a readable width. */
+
 .chat-home {
   max-width: var(--rd-measure);
   gap: 20px;
@@ -932,9 +899,9 @@
   outline-offset: 0;
 }
 
-/* --------------------------------------------------------------------------
-   8. Composer pinned to the bottom of the chat.
-   -------------------------------------------------------------------------- */
+
+
+
 .chat-composer-wrap {
   position: sticky;
   bottom: 0;
@@ -945,7 +912,7 @@
   background: var(--rd-chat-bg);
 }
 
-/* Soft fade marks the pinned composer without a hard card edge. */
+
 .chat-composer-wrap::before {
   content: "";
   position: absolute;
@@ -1064,11 +1031,11 @@
   color: var(--text);
 }
 
-/* --------------------------------------------------------------------------
-   9. Session & usage drawer (controls the whole side column).
-   `.chat-side-panels` is the existing stage div; it becomes the fixed drawer
-   so the three panels need no extra wrapper from the script.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
 .chat-side-panels {
   position: fixed;
   top: var(--rd-drawer-top, 0px);
@@ -1109,9 +1076,9 @@
     visibility 0s linear 0s;
 }
 
-/* Hidden drawer contents stay inert. Focusable controls inside must not be
-   tabbable while closed: set `inert` on the aside when closed (this is also
-   covered by the visibility rule below). */
+
+
+
 .workspace:not(.is-session-open) .chat-side-panels {
   pointer-events: none;
 }
@@ -1189,7 +1156,7 @@
   font-size: 12.5px;
 }
 
-/* Optional close button inside the drawer. */
+
 .chat-session-close {
   display: none;
 }
@@ -1222,7 +1189,7 @@
   height: 14px;
 }
 
-/* Backdrop sits over the conversation only; the topbar stays clickable. */
+
 .workspace-backdrop {
   position: fixed;
   top: var(--rd-drawer-top, 0px);
@@ -1244,14 +1211,14 @@
   opacity: 1;
 }
 
-/* Keep the private accent colours of the page out of the chat surface. */
+
 .view[data-view="chat"] a {
   color: inherit;
 }
 
-/* Instance fallback: if the script puts is-session-open on .workspace, the
-   drawer is handled above. These rules also let the class work on the body,
-   the .app shell or the .view itself, so a misplaced toggle still opens it. */
+
+
+
 
 .is-session-open .chat-side-panels {
   box-shadow: var(--rd-drawer-shadow);
@@ -1280,9 +1247,9 @@
   color: var(--text);
 }
 
-/* --------------------------------------------------------------------------
-   10. Modals opened from chat (+ Agents) sit above the drawer.
-   -------------------------------------------------------------------------- */
+
+
+
 .spawn-layer {
   z-index: 120;
 }
@@ -1291,19 +1258,19 @@
   z-index: 130;
 }
 
-/* --------------------------------------------------------------------------
-   11. Narrow desktop: tighter rails and gutters. mobile-fix.css owns every
-       rule below the desktop breakpoint.
-   -------------------------------------------------------------------------- */
+
+
+
+
 @media (max-width: 1100px) {
   .chat-layout {
     grid-template-columns: 268px minmax(0, 1fr);
   }
 }
 
-/* Small desktop / tablet: tighter gutters. No phone rules here - mobile-fix.css
-   owns every change below the desktop breakpoint, including any drawer
-   fallback for screens where the viewport-height chrome would run out. */
+
+
+
 @media (max-width: 1000px) {
   .main-content {
     padding: 24px 20px 48px;
@@ -1318,9 +1285,9 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   12. Security settings: device ID, PIN change, and lock action.
-   -------------------------------------------------------------------------- */
+
+
+
 .settings-security {
   gap: 14px;
 }
@@ -1421,13 +1388,13 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   13. Chat controls: compact home pickers, slimmer composer, rail toggle.
-   The density pass is desktop-only; mobile-fix.css owns the touch sizing.
-   -------------------------------------------------------------------------- */
 
-/* Layout hooks for the optional composer and new-chat rows. They stay
-   layout-only so app.js can add the elements without another stylesheet. */
+
+
+
+
+
+
 .chat-composer-tools {
   display: flex;
   min-width: 0;
@@ -1473,7 +1440,7 @@
 }
 
 @media (min-width: 981px) {
-  /* Close is usable on desktop now that the rail can collapse. */
+
   .chat-list-close {
     display: inline-flex;
     width: 28px;
@@ -1580,5 +1547,191 @@
   .chat-send .icon {
     width: 13px;
     height: 13px;
+  }
+}
+
+
+
+
+.audio-bg-toggle[aria-pressed="true"] {
+  border-color: var(--rd-hairline-strong);
+  color: var(--text);
+}
+
+.audio-bg-toggle .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.connections-rail-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  padding-top: 14px;
+}
+
+.connections-rail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 10px;
+  border-right: 1px solid var(--rd-hairline);
+}
+
+.connection-rail-item {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: 12.5px var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.connection-rail-item:hover {
+  background: var(--rd-field);
+  color: var(--text);
+}
+
+.connection-rail-item[aria-selected="true"] {
+  border-color: var(--rd-hairline-strong);
+  background: var(--rd-bubble);
+  color: var(--text);
+  font-weight: 560;
+}
+
+.connection-rail-item .provider-logo {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 6px;
+}
+
+.connection-rail-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-rail-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+  opacity: .55;
+}
+
+.connection-rail-dot.is-local {
+  background: var(--focus);
+  opacity: 1;
+}
+
+.connection-rail-dot.is-error {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.connection-rail-add {
+  margin-top: 5px;
+  border-style: dashed;
+  border-color: var(--rd-hairline-strong);
+  color: var(--text-3);
+}
+
+.connection-rail-plus {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 1px solid var(--rd-hairline-strong);
+  border-radius: 6px;
+  font: 14px/1 var(--sans);
+}
+
+.connections-panel {
+  min-width: 0;
+}
+
+.connection-detail[hidden],
+.add-provider-panel[hidden] {
+  display: none;
+}
+
+.connection-detail .connection-card {
+  padding: 0;
+  border: 0;
+}
+
+.connection-panel-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font: 600 13px var(--sans);
+}
+
+.add-provider-panel .custom-provider-form {
+  margin-top: 14px;
+  padding-top: 14px;
+}
+
+.connection-detail .connection-name {
+  margin: 0;
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+}
+
+.update-status {
+  margin: 12px 0 0;
+  color: var(--text-2);
+  font: 12px/1.5 var(--sans);
+}
+
+.update-status.is-error {
+  color: var(--text);
+}
+
+.update-status.is-pending {
+  color: var(--text-3);
+}
+
+@media (max-width: 720px) {
+  .connections-rail-layout {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .connections-rail {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 0 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--rd-hairline);
+  }
+
+  .connection-rail-item {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .connection-rail-add {
+    margin-top: 0;
   }
 }

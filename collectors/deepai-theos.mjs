@@ -1,6 +1,6 @@
-// Read the real DeepAI Theos balance from the local DeepAI Code account.
-// The desktop app seals deepai-account.bin (DAS1: AES-256-GCM with a fixed app
-// key) or stores plain JSON. The API key stays in memory and is never logged.
+
+
+
 import { createDecipheriv, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -31,7 +31,7 @@ async function readDiskCache() {
     const saved = JSON.parse(await readFile(CACHE_PATH, 'utf8'));
     if (saved && saved.value && saved.value.available === true) return saved;
   } catch {
-    // No cache yet, or the cache is unreadable. Fall through to the API.
+
   }
   return null;
 }
@@ -41,7 +41,7 @@ async function writeDiskCache(value) {
     await mkdir(DATA_DIR, { recursive: true });
     await writeFile(CACHE_PATH, `${JSON.stringify({ savedAt: new Date().toISOString(), value }, null, 2)}\n`, 'utf8');
   } catch {
-    // The cache is best effort; a live response is still returned.
+
   }
 }
 
@@ -53,7 +53,7 @@ function openAccount(bytes) {
     decipher.setAuthTag(bytes.subarray(16, 32));
     const plain = Buffer.concat([decipher.update(bytes.subarray(32)), decipher.final()]);
     const inner = plain.subarray(0, 4).toString('latin1');
-    if (inner === 'DAS2' || inner === 'DAS3') return null; // OS keychain sealed
+    if (inner === 'DAS2' || inner === 'DAS3') return null;
     return JSON.parse(plain.toString('utf8'));
   }
   if (tag === 'DAS2' || tag === 'DAS3') return null;

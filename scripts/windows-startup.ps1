@@ -1,16 +1,16 @@
-# windows-startup.ps1 - add or remove Harbor from Windows sign-in startup.
-#
-#   -Status              read the current setting (no administrator rights needed)
-#   -Enable [-Elevate]   add HKLM Run entry "Harbor" (launches scripts\start-hidden.vbs)
-#   -Disable [-Elevate]  remove the HKLM Run entry "Harbor"
-#
-# With -Elevate and without administrator rights, the script starts itself
-# again through Start-Process -Verb RunAs (one UAC prompt). The elevated copy
-# writes its JSON answer to a temporary result file and the first copy prints
-# it to stdout. Every answer is one compact JSON line:
-#   {"ok":true,"enabled":true,"message":"...","error":""}
-#
-# This script is ASCII only so Windows PowerShell 5.1 reads it correctly.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 param(
   [switch]$Status,

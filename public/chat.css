@@ -1,12 +1,12 @@
-/* Harbor chat page and Markdown formatting. Loaded last, after polish.css.
-   Keeps the conversation surface readable and gives assistant replies real
-   document structure: headings, lists, tables, quotes, links and code. */
 
-/* --------------------------------------------------------------------------
-   Desktop Chat shell: the header is a little shorter than other pages, and
-   the floating Chats button is mobile-only. On desktop, Show chats in the
-   topbar reopens a closed conversations rail.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
+
+
+
 
 @media (min-width: 981px) {
   .app.is-chat .topbar {
@@ -22,9 +22,9 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   Chat rail: quieter conversation rows
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-sidebar .chat-item {
   border: 1px solid transparent;
@@ -61,9 +61,9 @@
   margin-left: 0;
 }
 
-/* --------------------------------------------------------------------------
-   Conversation header
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-title-row {
   min-width: 0;
@@ -104,9 +104,9 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   Messages
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-messages {
   gap: 28px;
@@ -140,9 +140,9 @@
   white-space: normal;
 }
 
-/* --------------------------------------------------------------------------
-   Markdown document styles
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-text-block.chat-markdown {
   white-space: normal;
@@ -240,7 +240,7 @@
   white-space: break-spaces;
 }
 
-/* Lists */
+
 .chat-markdown .chat-list {
   max-width: 72ch;
   margin: 0 0 .85em;
@@ -296,7 +296,7 @@
   pointer-events: none;
 }
 
-/* Blockquotes */
+
 .chat-markdown .chat-quote {
   max-width: 72ch;
   margin: 0 0 .9em;
@@ -313,7 +313,7 @@
   color: var(--text-2);
 }
 
-/* Horizontal rule */
+
 .chat-markdown .chat-rule {
   height: 1px;
   margin: 1.25em 0;
@@ -321,7 +321,7 @@
   background: var(--rd-hairline-strong, var(--line-strong));
 }
 
-/* Tables */
+
 .chat-table-wrap {
   max-width: 100%;
   margin: 0 0 .95em;
@@ -384,7 +384,7 @@
   white-space: nowrap;
 }
 
-/* Fenced code blocks */
+
 .chat-markdown .chat-code-block {
   max-width: 100%;
   margin: 0 0 .95em;
@@ -460,15 +460,15 @@
   -webkit-overflow-scrolling: touch;
 }
 
-/* Empty-message placeholder stays quiet */
+
 .chat-msg-body > .chat-msg-empty {
   margin: 0;
 }
 
-/* --------------------------------------------------------------------------
-   Floating music widget: leave room below the last message so the default
-   bottom-right widget does not cover the end of a reply.
-   -------------------------------------------------------------------------- */
+
+
+
+
 
 body:has(.music-widget:not([hidden]):not(.is-collapsed):not(.has-position)) .chat-messages {
   padding-bottom: 242px;
@@ -478,9 +478,9 @@ body:has(.music-widget:not([hidden]).is-collapsed:not(.has-position)) .chat-mess
   padding-bottom: 140px;
 }
 
-/* --------------------------------------------------------------------------
-   Composer
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-composer {
   background: var(--panel-soft);
@@ -496,9 +496,9 @@ body:has(.music-widget:not([hidden]).is-collapsed:not(.has-position)) .chat-mess
   box-shadow: none;
 }
 
-/* --------------------------------------------------------------------------
-   Message queue and interrupt controls
-   -------------------------------------------------------------------------- */
+
+
+
 
 .chat-queue {
   max-width: var(--rd-measure);
@@ -699,7 +699,7 @@ body:has(.music-widget:not([hidden]).is-collapsed:not(.has-position)) .chat-mess
   opacity: .5;
 }
 
-/* Keep the floating music widget clear of the open queue panel. */
+
 @media (min-width: 981px) {
   body:has(.chat-queue:not([hidden])) .music-widget {
     bottom: 420px;
@@ -712,9 +712,9 @@ body:has(.music-widget:not([hidden]).is-collapsed:not(.has-position)) .chat-mess
   }
 }
 
-/* --------------------------------------------------------------------------
-   Narrow screens: keep Markdown readable and let wide blocks scroll
-   -------------------------------------------------------------------------- */
+
+
+
 
 @media (max-width: 640px) {
   .chat-markdown h1 { font-size: 1.4em; }
@@ -735,4 +735,64 @@ body:has(.music-widget:not([hidden]).is-collapsed:not(.has-position)) .chat-mess
   .chat-interrupt-label {
     display: none;
   }
+}
+
+
+
+
+html.has-audio-bg .app.is-chat .chat-layout {
+  background: transparent;
+}
+
+html.has-audio-bg .app.is-chat .chat-main {
+  background: color-mix(in srgb, var(--rd-chat-bg) 58%, transparent);
+}
+
+html.has-audio-bg .app.is-chat .chat-head,
+html.has-audio-bg .app.is-chat .chat-model-bar,
+html.has-audio-bg .app.is-chat .chat-body {
+  background: transparent;
+}
+
+html.has-audio-bg .app.is-chat .chat-sidebar {
+  background: color-mix(in srgb, var(--rd-chat-soft) 68%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+html.has-audio-bg .app.is-chat .chat-composer-wrap {
+  background: color-mix(in srgb, var(--rd-chat-bg) 52%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+html.has-audio-bg .app.is-chat .chat-composer-wrap::before {
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--rd-chat-bg) 52%, transparent));
+}
+
+html.has-audio-bg .app.is-chat .chat-composer {
+  background: color-mix(in srgb, var(--panel-soft) 82%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+html.has-audio-bg .app.is-chat .chat-queue-panel {
+  background: color-mix(in srgb, var(--rd-chat-soft) 86%, transparent);
+}
+
+
+
+.chat-audio-toggle {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  flex: none;
+}
+
+.chat-audio-toggle .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.chatgpt-home-pickers .chat-audio-toggle {
+  flex: 0 0 30px;
 }

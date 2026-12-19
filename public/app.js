@@ -24,6 +24,8 @@
   const REFRESH_URL = "/api/refresh";
   const CONNECTIONS_URL = "/api/connections";
   const PROVIDERS_URL = "/api/providers";
+  const UPDATE_CHECK_URL = "/api/update/check";
+  const UPDATE_APPLY_URL = "/api/update/apply";
   const AUTH_STATUS_URL = "/api/auth/status";
   const AUTH_LOGOUT_URL = "/api/auth/logout";
   const AUTH_CHANGE_PIN_URL = "/api/auth/change-pin";
@@ -35,8 +37,7 @@
     { id: "codex", name: "Codex", mode: "apiKey", builtin: true },
     { id: "freebuff", name: "Freebuff", mode: "local", builtin: true },
     { id: "opencode", name: "OpenCode", mode: "local", builtin: true },
-    { id: "deepai", name: "DeepAI", mode: "local", builtin: true },
-    { id: "copilot", name: "Copilot", mode: "local", builtin: true }
+    { id: "deepai", name: "DeepAI", mode: "local", builtin: true }
   ];
   const THEME_KEY = "harbor.theme";
   const THEME_VISIBLE_PER_GROUP = 5;
@@ -102,6 +103,7 @@
     chatSort: "newest",
     usageTrendLine: true,
     exactNumbers: false,
+    spendView: "spent",
     musicWidget: true,
     audioBackground: "dots",
     audioAutoVisualizer: true,
@@ -279,6 +281,9 @@
       ["circle", { cx: "6", cy: "18", r: "3" }],
       ["circle", { cx: "18", cy: "16", r: "3" }]
     ],
+    audioBars: [
+      ["path", { d: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" }]
+    ],
     play: [
       ["path", { d: "m8 5 11 7-11 7Z", fill: "currentColor" }]
     ],
@@ -327,6 +332,8 @@
     modelBranches: new Map(),
     connectionBusy: new Set(),
     connectionNotice: new Map(),
+    connectionsSelected: null,
+    update: { checking: false, applying: false, info: null, applyAvailable: false, confirmApply: false, message: "", tone: "" },
     treeController: null,
     treeHost: null,
     treeMeta: null,
@@ -357,7 +364,6 @@
       queuePausedKey: "",
       error: null,
       listError: null,
-      filter: "all",
       query: "",
       draft: "",
       attachments: [],
@@ -409,7 +415,7 @@
 
   function refreshSelectControl(select) {
     if (!select || !window.HarborSelect || typeof window.HarborSelect.refresh !== "function") return;
-    try { window.HarborSelect.refresh(select); } catch (error) { /* custom dropdowns are optional */ }
+    try { window.HarborSelect.refresh(select); } catch (error) {   }
   }
 
   function makeIcon(name) {
@@ -511,9 +517,10 @@
       freebuffModel: textValue(source.freebuffModel) || DEFAULT_PREFS.freebuffModel,
       freebuffEffort: textValue(source.freebuffEffort) || DEFAULT_PREFS.freebuffEffort,
       chatRailOpen: typeof source.chatRailOpen === "boolean" ? source.chatRailOpen : DEFAULT_PREFS.chatRailOpen,
-      chatSort: ["newest", "oldest", "provider", "model", "title"].indexOf(source.chatSort) >= 0 ? source.chatSort : DEFAULT_PREFS.chatSort,
+      chatSort: ["newest", "oldest", "model", "title"].indexOf(source.chatSort) >= 0 ? source.chatSort : DEFAULT_PREFS.chatSort,
       usageTrendLine: typeof source.usageTrendLine === "boolean" ? source.usageTrendLine : DEFAULT_PREFS.usageTrendLine,
       exactNumbers: typeof source.exactNumbers === "boolean" ? source.exactNumbers : DEFAULT_PREFS.exactNumbers,
+      spendView: source.spendView === "saved" ? "saved" : "spent",
       musicWidget: typeof source.musicWidget === "boolean" ? source.musicWidget : DEFAULT_PREFS.musicWidget,
       audioBackground: source.audioBackground === "visualizer" ? "visualizer" : "dots",
       audioAutoVisualizer: typeof source.audioAutoVisualizer === "boolean" ? source.audioAutoVisualizer : DEFAULT_PREFS.audioAutoVisualizer,
@@ -526,7 +533,7 @@
   }
 
   function savePrefs() {
-    try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(app.prefs)); } catch (error) { /* storage can be blocked */ }
+    try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(app.prefs)); } catch (error) {   }
   }
 
   function readSidebarCollapsed() {
@@ -534,7 +541,7 @@
   }
 
   function saveSidebarCollapsed() {
-    try { window.localStorage.setItem(SIDEBAR_KEY, app.sidebarCollapsed ? "1" : "0"); } catch (error) { /* storage can be blocked */ }
+    try { window.localStorage.setItem(SIDEBAR_KEY, app.sidebarCollapsed ? "1" : "0"); } catch (error) {   }
   }
 
   function readMusicCollapsed() {
@@ -542,7 +549,7 @@
   }
 
   function saveMusicCollapsed() {
-    try { window.localStorage.setItem(MUSIC_COLLAPSED_KEY, app.media.collapsed ? "1" : "0"); } catch (error) { /* storage can be blocked */ }
+    try { window.localStorage.setItem(MUSIC_COLLAPSED_KEY, app.media.collapsed ? "1" : "0"); } catch (error) {   }
   }
 
   function readMusicPosition() {
@@ -559,7 +566,7 @@
     try {
       if (app.media.position) window.localStorage.setItem(MUSIC_POSITION_KEY, JSON.stringify(app.media.position));
       else window.localStorage.removeItem(MUSIC_POSITION_KEY);
-    } catch (error) { /* storage can be blocked */ }
+    } catch (error) {   }
   }
 
   function normalizeChatZoom(value) {
@@ -626,10 +633,8 @@
   function catalogProviders() { return asArray(catalogRecord().providers); }
   function catalogModels() { return asArray(catalogRecord().models); }
 
-  const DETECTED_PROVIDER_ORDER = ["opencode", "deepai", "copilot", "codex", "freebuff"];
 
-  // Providers Harbor can see on this machine, named the way the provider rows
-  // name them. Known providers lead, then anything else detection found.
+
   function detectedProviderNames() {
     const entries = [];
     const seen = new Set();
@@ -654,21 +659,12 @@
       entries.push({ id: id, name: firstString(value.name, value.providerName, value.shortName, providerMeta(id).name, id) });
     }
     if (typeof detectedProviders === "function") {
-      try { add(detectedProviders()); } catch (error) { /* provider detection is optional */ }
+      try { add(detectedProviders()); } catch (error) {   }
     }
     add(dataRecord().detectedProviders);
     add(stateProviders());
     add(catalogProviders());
-    const ordered = [];
-    DETECTED_PROVIDER_ORDER.forEach(function (wanted) {
-      entries.forEach(function (entry) {
-        if (ordered.indexOf(entry) < 0 && normalizeKey(entry.id) === wanted) ordered.push(entry);
-      });
-    });
-    entries.forEach(function (entry) {
-      if (ordered.indexOf(entry) < 0) ordered.push(entry);
-    });
-    return ordered.map(function (entry) { return entry.name; }).filter(Boolean);
+    return entries.map(function (entry) { return entry.name; }).filter(Boolean);
   }
 
   function chatMessagePlaceholder(prefix) {
@@ -706,7 +702,7 @@
     try {
       window.localStorage.setItem(THEME_KEY, theme);
     } catch (error) {
-      /* The theme still applies for this session. */
+
     }
   }
 
@@ -1465,8 +1461,8 @@
       bar.classList.add("token-empty-bar");
       return bar;
     }
-    // `share` is the provider's slice of all tokens (0..1). Without it the bar
-    // fills the track, which is right for the overall breakdown.
+
+
     const ratio = typeof share === "number" && isFinite(share) ? clamp(share, 0, 1) : 1;
     const fill = el("span", "token-bar-fill");
     fill.style.width = (ratio * 100).toFixed(3) + "%";
@@ -1757,10 +1753,10 @@
 
   function destroyTree() {
     if (app.treeController && typeof app.treeController.destroy === "function") {
-      try { app.treeController.destroy(); } catch (error) { /* ignore */ }
+      try { app.treeController.destroy(); } catch (error) {   }
     }
     if (window.HarborTree && typeof window.HarborTree.destroy === "function") {
-      try { window.HarborTree.destroy(); } catch (error2) { /* ignore */ }
+      try { window.HarborTree.destroy(); } catch (error2) {   }
     }
     app.treeController = null;
     app.treeHost = null;
@@ -1769,7 +1765,7 @@
 
   function destroyUsageChart() {
     if (typeof app.usageChartCleanup === "function") {
-      try { app.usageChartCleanup(); } catch (error) { /* ignore */ }
+      try { app.usageChartCleanup(); } catch (error) {   }
     }
     app.usageChartCleanup = null;
   }
@@ -1877,15 +1873,15 @@
 
   function updateTreeView() {
     if (!app.treeController || typeof app.treeController.update !== "function") return;
-    try { app.treeController.update(treeState(), treeOptions()); } catch (error) { /* keep the last tree */ }
+    try { app.treeController.update(treeState(), treeOptions()); } catch (error) {   }
     updateTreeMeta();
   }
 
-  // The stats poll replaces #content wholesale. Without a guard the focused
-  // field disappears mid-word, the browser drops focus to <body>, and the caret
-  // and unsubmitted text are lost. While someone is typing, loadState skips the
-  // content rebuild; when a rebuild does happen (forced refresh, view change)
-  // this guard puts the field, its text and the caret back.
+
+
+
+
+
   function typingGuard() {
     return window.HarborTypingGuard || null;
   }
@@ -1906,7 +1902,7 @@
     if (!snapshot) return;
     const guard = typingGuard();
     if (!guard || typeof guard.restore !== "function") return;
-    try { guard.restore(snapshot, document); } catch (error) { /* Focus restore is best effort. */ }
+    try { guard.restore(snapshot, document); } catch (error) {   }
   }
 
   const LIVE_AGENT_STATUSES = new Set([
@@ -1915,9 +1911,9 @@
     "initializing", "configured"
   ]);
 
-  // Polls often return the same visible data with fresh timestamps and live
-  // agent chatter. Normalize those away for agents that /api/live keeps fresh,
-  // so an unchanged view can be kept as-is while completed agents still rebuild.
+
+
+
   function renderSignatureData(value, liveAgent) {
     if (Array.isArray(value)) {
       return value.map(function (item) { return renderSignatureData(item, liveAgent); });
@@ -2137,7 +2133,14 @@
     view.appendChild(grid);
     if (window.HarborOverviewAnalytics && typeof window.HarborOverviewAnalytics.render === "function") {
       try {
-        window.HarborOverviewAnalytics.render(view, app.data, { exactNumbers: app.prefs.exactNumbers === true });
+        window.HarborOverviewAnalytics.render(view, app.data, {
+          exactNumbers: app.prefs.exactNumbers === true,
+          spendView: app.prefs.spendView === "saved" ? "saved" : "spent",
+          onSpendViewChange: function (next) {
+            app.prefs.spendView = next === "saved" ? "saved" : "spent";
+            savePrefs();
+          }
+        });
       } catch (error) {
         console.warn("Harbor overview analytics failed:", error);
       }
@@ -3841,7 +3844,7 @@
     return { provider: provider, model: model, effort: effort };
   }
 
-  // One list for every model you can start a chat on, each row written as "Provider · Model".
+
   function chatProviderOptions() {
     const seen = new Set();
     const list = [];
@@ -3895,7 +3898,7 @@
     return efforts.indexOf("max") >= 0 ? "max" : efforts[efforts.length - 1];
   }
 
-  // Called when the provider or model changes anywhere in chat. Keeps effort valid and remembers the pick.
+
   function adoptChatSelection(providerId, modelId, effortId) {
     const provider = isChatProvider(providerId) ? providerId : "deepai";
     const fallback = chatModelOptions(provider)[0];
@@ -3909,22 +3912,40 @@
     return { provider: provider, model: model, effort: effort };
   }
 
-  // Model picker: one flat list of models with colored model icons. Provider
-  // names stay out of chat; the colored mark and model name carry the choice.
+
+
+
   function fillChatModelOptions(select, providerId, currentModel, fallbackLabel) {
     const models = unifiedChatModels();
-    let currentLabel = "";
+    const groups = [];
+    const byProvider = new Map();
     models.forEach(function (item) {
-      const option = new Option(item.label, item.key);
-      const info = modelMarkInfo(item.provider, item.model);
-      if (info.iconPath) option.dataset.icon = info.iconPath;
-      option.dataset.color = info.color;
-      option.dataset.initial = info.initial;
-      if (item.provider === providerId && item.model === currentModel) {
-        option.selected = true;
-        currentLabel = item.label;
+      let group = byProvider.get(item.provider);
+      if (!group) {
+        group = { id: item.provider, name: item.providerName || item.provider, items: [] };
+        byProvider.set(item.provider, group);
+        groups.push(group);
       }
-      select.appendChild(option);
+      group.items.push(item);
+    });
+    let currentLabel = "";
+    groups.forEach(function (group) {
+      const optgroup = document.createElement("optgroup");
+      optgroup.label = group.name;
+      group.items.forEach(function (item) {
+        const option = new Option(item.label, item.key);
+        const info = modelMarkInfo(item.provider, item.model);
+        if (info.iconPath) option.dataset.icon = info.iconPath;
+        option.dataset.color = info.color;
+        option.dataset.initial = info.initial;
+        option.dataset.provider = group.name;
+        if (item.provider === providerId && item.model === currentModel) {
+          option.selected = true;
+          currentLabel = item.label;
+        }
+        optgroup.appendChild(option);
+      });
+      if (optgroup.children.length) select.appendChild(optgroup);
     });
     if (!select.querySelector("option[selected]")) {
       const label = textValue(fallbackLabel) || currentModel || "This model";
@@ -3934,6 +3955,7 @@
       if (info.iconPath) extra.dataset.icon = info.iconPath;
       extra.dataset.color = info.color;
       extra.dataset.initial = info.initial;
+      extra.dataset.provider = providerMeta(providerId).name || providerId || "";
       select.insertBefore(extra, select.firstChild);
       currentLabel = label;
     }
@@ -4387,7 +4409,9 @@
       }
     });
     form.appendChild(messageInput);
-    form.appendChild(buildNewChatPickers());
+    const pickers = buildNewChatPickers();
+    pickers.insertBefore(buildAudioBgToggleButton("chat-audio-toggle"), pickers.firstChild);
+    form.appendChild(pickers);
     const actions = el("div", "chat-new-actions chatgpt-composer-actions");
     const attach = buildChatAttachButton(newFileInput);
     attach.classList.add("chatgpt-attach");
@@ -4462,8 +4486,8 @@
     bar.replaceChildren();
 
     if (isChatProvider(provider)) {
-      // One control for provider and model. Picking a model from the same provider switches here;
-      // picking a model from another provider carries the thread on as a new chat there.
+
+
       const selection = chatSelectionList(function (nextProvider, nextModel) { switchChatModel(nextProvider, nextModel); });
       const selectionSelect = selection.querySelector("select");
       if (selectionSelect && app.chat.modelBusy) {
@@ -4744,8 +4768,8 @@
     if (text) text.textContent = state.topbar;
   }
 
-  // Desktop conversations rail. The class lives on both wrappers so layout can
-  // collapse the rail without rebuilding the view.
+
+
   function applyChatRailState() {
     const closed = !app.chat.railOpen;
     const layout = document.querySelector(".chat-layout");
@@ -4801,74 +4825,14 @@
     return textValue(item && item.modelName) || textValue(item && item.model) || "Unknown model";
   }
 
-  function chatFilterProviders() {
-    const list = [];
-    const seen = new Set();
-    function add(id, name) {
-      const key = textValue(id).toLowerCase() || "unknown";
-      if (seen.has(key)) return;
-      seen.add(key);
-      list.push({ id: key, name: chatProviderDisplayName(key, name) });
-    }
-    ["deepai", "opencode", "freebuff"].forEach(function (id) {
-      add(id, "");
-    });
-    (Array.isArray(app.chat.conversations) ? app.chat.conversations : []).forEach(function (item) {
-      if (!isRecord(item)) return;
-      const id = textValue(item.provider).toLowerCase() || "unknown";
-      add(id, textValue(item.providerName) || (isChatProvider(id) ? chatProviderLabel(id) : ""));
-    });
-    list.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }); });
-    return list;
-  }
-
-  function renderChatFilters(filters) {
-    if (!filters) return;
-    const providers = chatFilterProviders();
-    if (app.chat.filter !== "all" && !providers.some(function (item) { return item.id === app.chat.filter; })) {
-      app.chat.filter = "all";
-    }
-    const signature = providers.map(function (item) { return item.id + ":" + item.name; }).join("|");
-    if (filters.dataset.providerSignature === signature && filters.children.length) {
-      filters.querySelectorAll(".chat-filter-chip").forEach(function (chip) {
-        attr(chip, "aria-pressed", String(chip.getAttribute("data-filter") === app.chat.filter));
-      });
-      return;
-    }
-    filters.dataset.providerSignature = signature;
-    filters.replaceChildren();
-    [{ id: "all", name: "All" }].concat(providers).forEach(function (item) {
-      const button = el("button", "chip chat-filter-chip");
-      button.type = "button";
-      attr(button, "data-filter", item.id);
-      attr(button, "aria-pressed", String(app.chat.filter === item.id));
-      button.title = item.id === "all" ? "Show all providers" : "Show " + item.name + " chats";
-      attr(button, "aria-label", button.title);
-      if (item.id !== "all") {
-        const models = chatModelOptions(item.id);
-        button.appendChild(modelMark(item.id, models[0] ? models[0].id : ""));
-      }
-      button.appendChild(el("span", "chat-filter-label", item.name));
-      button.addEventListener("click", function () {
-        app.chat.filter = item.id;
-        filters.querySelectorAll(".chat-filter-chip").forEach(function (chip) { attr(chip, "aria-pressed", String(chip.getAttribute("data-filter") === item.id)); });
-        renderChatList(false);
-      });
-      filters.appendChild(button);
-    });
-  }
-
-  function renderChatList(refreshFilters) {
+  function renderChatList() {
     const domList = app.chat.dom && app.chat.dom.list;
     if (!domList) return;
-    if (refreshFilters !== false && app.chat.dom.filters) renderChatFilters(app.chat.dom.filters);
     domList.replaceChildren();
     const all = Array.isArray(app.chat.conversations) ? app.chat.conversations : [];
     const query = textValue(app.chat.query).toLowerCase();
     const visible = all.filter(function (item) {
       if (!isRecord(item)) return false;
-      const provider = textValue(item.provider).toLowerCase();
-      if (app.chat.filter !== "all" && provider !== app.chat.filter) return false;
       if (!query) return true;
       return [item.title, chatListProviderName(item), item.providerName, item.modelName, item.model, item.status].join(" ").toLowerCase().indexOf(query) >= 0;
     });
@@ -4882,7 +4846,6 @@
     };
     visible.sort(function (a, b) {
       if (sortKey === "oldest") return timeOf(a) - timeOf(b) || compareText(a.title, b.title);
-      if (sortKey === "provider") return compareText(chatListProviderName(a), chatListProviderName(b)) || timeOf(b) - timeOf(a);
       if (sortKey === "model") return compareText(chatListModelName(a), chatListModelName(b)) || timeOf(b) - timeOf(a);
       if (sortKey === "title") return compareText(a.title || "Untitled conversation", b.title || "Untitled conversation") || timeOf(b) - timeOf(a);
       return timeOf(b) - timeOf(a) || compareText(a.title, b.title);
@@ -4957,6 +4920,7 @@
     const tools = el("div", "chat-composer-tools");
     const attach = buildChatAttachButton(fileInput);
     tools.appendChild(attach);
+    tools.appendChild(buildAudioBgToggleButton("chat-audio-toggle"));
     const modelBar = app.chat.dom && app.chat.dom.modelBar;
     if (modelBar) {
       modelBar.classList.add("chat-composer-model");
@@ -5256,7 +5220,7 @@
     window.removeEventListener("resize", current.onClose);
     if (current.menu && current.menu.parentNode) current.menu.parentNode.removeChild(current.menu);
     if (restoreFocus && current.previousFocus && typeof current.previousFocus.focus === "function" && current.previousFocus.isConnected) {
-      try { current.previousFocus.focus({ preventScroll: true }); } catch (error) { /* focus is optional */ }
+      try { current.previousFocus.focus({ preventScroll: true }); } catch (error) {   }
     }
   }
 
@@ -5367,7 +5331,7 @@
     window.addEventListener("resize", onClose);
     window.setTimeout(function () {
       if (app.chatMenu && app.chatMenu.menu === menu && buttons.length) {
-        try { buttons[0].focus({ preventScroll: true }); } catch (error) { /* focus is optional */ }
+        try { buttons[0].focus({ preventScroll: true }); } catch (error) {   }
       }
     }, 0);
   }
@@ -5449,7 +5413,7 @@
       };
       widget.classList.add("is-dragging");
       if (typeof handle.setPointerCapture === "function" && event.pointerId !== undefined) {
-        try { handle.setPointerCapture(event.pointerId); } catch (error) { /* pointer capture is optional */ }
+        try { handle.setPointerCapture(event.pointerId); } catch (error) {   }
       }
       if (typeof event.preventDefault === "function") event.preventDefault();
     };
@@ -5474,7 +5438,7 @@
       drag = null;
       widget.classList.remove("is-dragging");
       if (typeof handle.releasePointerCapture === "function" && event && event.pointerId !== undefined) {
-        try { handle.releasePointerCapture(event.pointerId); } catch (error) { /* pointer capture is optional */ }
+        try { handle.releasePointerCapture(event.pointerId); } catch (error) {   }
       }
       if (moved) {
         app.media.position = clampMusicPosition(left, top);
@@ -5628,7 +5592,7 @@
     if (kicker) {
       if (state === "playing") kicker.textContent = "Now playing";
       else if (state === "paused") kicker.textContent = "Paused";
-      else if (state === "unavailable") kicker.textContent = "Music offline";
+      else if (state === "unavailable") kicker.textContent = "Music Unavailable";
       else kicker.textContent = "Music";
     }
     if (titleEl) {
@@ -5661,11 +5625,18 @@
   }
 
   async function pollMedia() {
-    if (!app.auth.unlocked || app.media.loading || app.prefs.musicWidget === false) return;
+    if (!app.auth.unlocked || app.media.loading) return;
+    if (app.prefs.musicWidget === false && !audioAutoEqualizerOn()) {
+      if (app.media.status) {
+        app.media.status = null;
+        app.media.error = "";
+        syncAudioBackground();
+        updateThemeAudioUi();
+      }
+      return;
+    }
     const seq = (app.media.seq += 1);
     app.media.loading = true;
-    // A track change can briefly hide the system session. Keep showing the
-    // last real track during that gap instead of flashing "Music offline".
     const keepLast = function () {
       if (!app.media.lastGood || !app.media.lastGoodAt) return false;
       if (Date.now() - app.media.lastGoodAt >= MEDIA_STALE_GRACE_MS) return false;
@@ -5688,7 +5659,7 @@
           app.media.lastGood = nextStatus;
           app.media.lastGoodAt = Date.now();
         }
-        // Held polls repeat the old position; keep extrapolating smoothly.
+
         if (!(held && sameTrack)) {
           app.media.progressPos = toNumber(nextSession.position) || 0;
           app.media.progressAt = nextSession.playing ? Date.now() : 0;
@@ -5711,6 +5682,8 @@
       if (seq === app.media.seq) {
         app.media.loading = false;
         renderMusicWidget();
+        syncAudioBackground();
+        updateThemeAudioUi();
       }
     }
   }
@@ -5741,6 +5714,8 @@
     } finally {
       app.media.actionBusy = false;
       renderMusicWidget();
+      syncAudioBackground();
+      updateThemeAudioUi();
     }
     window.setTimeout(function () { if (app.auth.unlocked) pollMedia(); }, 300);
   }
@@ -5815,16 +5790,12 @@
     sideActions.appendChild(closeSide);
     sideHead.appendChild(sideActions);
     sidebar.appendChild(sideHead);
-    const filters = el("div", "filter-chips chat-filters");
-    attr(filters, "role", "group");
-    attr(filters, "aria-label", "Filter conversations by provider");
-    sidebar.appendChild(filters);
     const sortRow = el("div", "chat-sort-row");
     sortRow.appendChild(el("span", "chat-sort-label", "Sort"));
     const sortSelect = el("select", "chat-sort");
     attr(sortSelect, "aria-label", "Sort conversations");
     sortSelect.title = "Sort conversations";
-    [["newest", "Newest first"], ["oldest", "Oldest first"], ["provider", "Provider A\u2013Z"], ["model", "Model A\u2013Z"], ["title", "Title A\u2013Z"]].forEach(function (item) {
+    [["newest", "Newest first"], ["oldest", "Oldest first"], ["model", "Model A\u2013Z"], ["title", "Title A\u2013Z"]].forEach(function (item) {
       const option = el("option", "", item[1]);
       option.value = item[0];
       sortSelect.appendChild(option);
@@ -5877,7 +5848,7 @@
     layout.appendChild(main);
     workspace.appendChild(layout);
     view.appendChild(workspace);
-    app.chat.dom = { list: list, main: main, filters: filters };
+    app.chat.dom = { list: list, main: main };
     renderChatList();
     if (!app.chat.conversations && !app.chat.loadingList) loadConversations();
 
@@ -6110,7 +6081,7 @@
       });
       if (Object.keys(queues).length) window.localStorage.setItem(CHAT_QUEUES_KEY, JSON.stringify(queues));
       else window.localStorage.removeItem(CHAT_QUEUES_KEY);
-    } catch (error) { /* Queue persistence is best effort. */ }
+    } catch (error) {   }
   }
 
   function renderChatQueue(options) {
@@ -6122,8 +6093,8 @@
     const conversation = app.chat.conversation;
     const items = conversation ? chatQueueItems(conversation) : [];
     const running = isConversationRunning(conversation) || app.chat.sending;
-    // Skip identical redraws so a background refresh never replaces the panel
-    // under a click or wipes what the user is typing in the editor.
+
+
     const signature = JSON.stringify([
       conversation ? chatQueueKey(conversation) : "",
       items.map(function (item) {
@@ -6213,7 +6184,7 @@
       if (area) {
         area.focus({ preventScroll: true });
         const end = area.value.length;
-        try { area.setSelectionRange(end, end); } catch (error) { /* ignore */ }
+        try { area.setSelectionRange(end, end); } catch (error) {   }
       }
     }
   }
@@ -6974,23 +6945,98 @@
     }
   }
 
+  function renderProviderChoices(connections) {
+    const choices = dom.providerChoices;
+    if (!choices) return;
+    choices.replaceChildren();
+    const activeIds = new Set(connections.map(function (connection) { return textValue(connection.id) || textValue(connection.provider); }));
+    const providers = app.providers || fallbackProviders();
+    const inactive = providers.filter(function (provider) { return provider.builtin && !provider.active && !activeIds.has(textValue(provider.id)); });
+    if (!inactive.length) choices.appendChild(el("p", "connection-empty", app.providersLoading ? "Loading providers…" : "All built-in providers are active."));
+    inactive.forEach(function (provider) {
+      const button = el("button", "provider-choice");
+      button.type = "button";
+      button.disabled = app.providerActionBusy;
+      button.appendChild(providerMark(null, null, provider.name, provider.id));
+      button.appendChild(el("span", "provider-choice-name", provider.name));
+      button.appendChild(el("span", "provider-choice-add", "Add"));
+      button.addEventListener("click", function () { addExistingProvider(provider); });
+      choices.appendChild(button);
+    });
+    if (dom.customProviderSubmit) dom.customProviderSubmit.disabled = app.providerActionBusy;
+    choices.setAttribute("aria-busy", String(app.providersLoading || app.providerActionBusy));
+  }
+
   function renderDrawer() {
     const body = dom.connectionsBody;
-    if (!body) return;
+    const rail = dom.connectionsRail;
+    if (!body || !rail) return;
     const scroll = dom.settingsScroll ? dom.settingsScroll.scrollTop : 0;
     body.replaceChildren();
+    rail.replaceChildren();
     const connections = stateConnections();
-    if (!connections.length) body.appendChild(el("p", "connection-empty", "No providers are connected."));
+    const keyFor = function (connection, index) {
+      return textValue(connection.id) || textValue(connection.provider) || String(index);
+    };
+    let selected = app.connectionsSelected;
+    if (selected !== "add" && !connections.some(function (connection, index) { return keyFor(connection, index) === selected; })) {
+      selected = connections.length ? keyFor(connections[0], 0) : "add";
+    }
+    app.connectionsSelected = selected;
+
     connections.forEach(function (connection, index) {
       const providerId = textValue(connection.id) || textValue(connection.provider);
       const meta = providerMeta(providerId, connection.name);
-      const key = providerId || String(index);
+      const key = keyFor(connection, index);
+      const item = el("button", "connection-rail-item");
+      item.type = "button";
+      attr(item, "role", "tab");
+      attr(item, "aria-selected", String(selected === key));
+      attr(item, "data-connection-key", key);
+      item.appendChild(providerMark(null, meta.logo, meta.name, meta.shortName));
+      item.appendChild(el("span", "connection-rail-name", meta.name || connection.name || providerId));
+      const statusKey = textValue(connection.status);
+      item.appendChild(el("span", "connection-rail-dot" + (statusKey === "local" ? " is-local" : statusKey === "error" ? " is-error" : "")));
+      item.addEventListener("click", function () {
+        app.connectionsSelected = key;
+        app.removeConfirm = null;
+        renderDrawer();
+      });
+      rail.appendChild(item);
+    });
+    const addItem = el("button", "connection-rail-item connection-rail-add");
+    addItem.type = "button";
+    attr(addItem, "role", "tab");
+    attr(addItem, "aria-selected", String(selected === "add"));
+    attr(addItem, "aria-label", "Add provider or custom provider");
+    addItem.appendChild(el("span", "connection-rail-plus", "+"));
+    addItem.appendChild(el("span", "connection-rail-name", "Add provider"));
+    addItem.addEventListener("click", function () {
+      app.connectionsSelected = "add";
+      app.removeConfirm = null;
+      renderDrawer();
+    });
+    rail.appendChild(addItem);
+
+    const addPanel = dom.addProviderPanel;
+    if (addPanel) addPanel.hidden = selected !== "add";
+    body.hidden = selected === "add";
+    renderProviderChoices(connections);
+
+    const connection = selected === "add" ? null : connections.find(function (item, index) { return keyFor(item, index) === selected; }) || null;
+    if (connection) {
+      const index = connections.indexOf(connection);
+      const providerId = textValue(connection.id) || textValue(connection.provider);
+      const meta = providerMeta(providerId, connection.name);
+      const key = keyFor(connection, index);
       const catalogProvider = findCatalogProvider(providerId, connection.name);
       const connect = isRecord(catalogProvider && catalogProvider.connect) ? catalogProvider.connect : {};
       const mode = textValue(connection.mode) || textValue(connect.mode) || "apiKey";
       const local = mode === "local";
       const opencode = providerId === "opencode";
-      const showKey = !local || opencode;
+      const custom = connection.builtin === false || providerId.indexOf("custom-") === 0;
+      const protocol = connection.protocol === "anthropic" ? "anthropic" : "openai";
+      const showKey = custom || !local || opencode;
       const card = el("article", "connection-card");
       attr(card, "data-connection-key", key);
       const head = el("div", "connection-head");
@@ -6998,9 +7044,11 @@
       const row = el("div", "usage-provider");
       row.appendChild(providerMark(null, meta.logo, meta.name, meta.shortName));
       const copy = el("div");
-      copy.appendChild(el("h3", "connection-name", meta.name));
-      if (opencode) copy.appendChild(el("p", "connection-mode", "Local · optional OpenCode GO key"));
-      else if (!local) copy.appendChild(el("p", "connection-mode", "API key"));
+      copy.appendChild(el("h3", "connection-name", meta.name || connection.name || providerId));
+      if (custom) copy.appendChild(el("p", "connection-mode", (protocol === "anthropic" ? "Anthropic SDK" : "OpenAI SDK") + (connection.maskedKey ? " · API key saved" : " · no key needed")));
+      else if (opencode) copy.appendChild(el("p", "connection-mode", "Local · optional OpenCode GO key"));
+      else if (local) copy.appendChild(el("p", "connection-mode", "Local"));
+      else copy.appendChild(el("p", "connection-mode", "API key"));
       row.appendChild(copy);
       title.appendChild(row);
       head.appendChild(title);
@@ -7008,7 +7056,7 @@
       card.appendChild(head);
       if (connection.maskedKey) {
         const masked = el("div", "masked-row");
-        masked.appendChild(document.createTextNode(opencode ? "Saved OpenCode GO key" : "Saved key"));
+        masked.appendChild(document.createTextNode(opencode ? "Saved OpenCode GO key" : custom ? "Saved API key" : "Saved key"));
         masked.appendChild(el("code", "masked-key", connection.maskedKey));
         card.appendChild(masked);
       }
@@ -7029,22 +7077,43 @@
       const form = el("form", "connection-form");
       const urlId = "provider-url-" + index;
       const keyId = "provider-key-" + index;
+      let protocolSelect = null;
+      if (custom) {
+        const protocolField = el("div", "form-field");
+        const protocolLabel = el("label", "", "SDK");
+        attr(protocolLabel, "for", "provider-protocol-" + index);
+        protocolField.appendChild(protocolLabel);
+        protocolSelect = el("select");
+        protocolSelect.id = "provider-protocol-" + index;
+        protocolSelect.name = "protocol";
+        [["openai", "OpenAI SDK"], ["anthropic", "Anthropic SDK"]].forEach(function (item) {
+          const option = el("option", "", item[1]);
+          option.value = item[0];
+          protocolSelect.appendChild(option);
+        });
+        protocolSelect.value = protocol;
+        protocolField.appendChild(protocolSelect);
+        form.appendChild(protocolField);
+      }
+      let keyInput = null;
       if (showKey) {
         const keyField = el("div", "form-field");
-        const keyLabel = el("label", "", opencode ? "OpenCode GO key (optional)" : "API key");
+        const keyLabel = el("label", "", custom ? "API key (optional)" : opencode ? "OpenCode GO key (optional)" : "API key");
         attr(keyLabel, "for", keyId);
         keyField.appendChild(keyLabel);
-        const keyInput = el("input");
+        keyInput = el("input");
         keyInput.type = "password";
         keyInput.id = keyId;
         keyInput.name = "apiKey";
         keyInput.autocomplete = "new-password";
         keyInput.spellcheck = false;
-        keyInput.placeholder = opencode ? "Only needed for OpenCode GO" : (textValue(connect.keyPlaceholder) || "Paste a key");
+        keyInput.placeholder = custom ? "Leave empty if no key is needed" : opencode ? "Only needed for OpenCode GO" : (textValue(connect.keyPlaceholder) || "Paste a key");
         keyField.appendChild(keyInput);
-        keyField.appendChild(el("span", "field-hint", opencode
-          ? "OpenCode needs no AI API key. Add a key only if you use OpenCode GO. The local server stores it and never shows it in full."
-          : "The local server stores the key. It is never shown in full."));
+        keyField.appendChild(el("span", "field-hint", custom
+          ? "Optional. Custom providers never need an API key; the local server stores one only if you add it."
+          : opencode
+            ? "OpenCode needs no AI API key. Add a key only if you use OpenCode GO. The local server stores it and never shows it in full."
+            : "The local server stores the key. It is never shown in full."));
         form.appendChild(keyField);
       }
       const urlField = el("div", "form-field");
@@ -7056,7 +7125,7 @@
       urlInput.id = urlId;
       urlInput.name = "baseUrl";
       urlInput.autocomplete = "url";
-      urlInput.placeholder = "https://";
+      urlInput.placeholder = custom ? "https://…" : "https://";
       urlInput.value = textValue(connection.baseUrl);
       urlField.appendChild(urlInput);
       form.appendChild(urlField);
@@ -7066,19 +7135,19 @@
       save.type = "submit";
       const test = el("button", "btn btn-sm", "Test");
       test.type = "button";
-      test.addEventListener("click", function () { runConnectionAction("test", connection, key, card, message, null, urlInput); });
+      test.addEventListener("click", function () { runConnectionAction("test", connection, key, card, message, null, urlInput, protocolSelect); });
       const remove = el("button", "btn btn-sm is-danger", app.removeConfirm === key ? "Confirm remove" : "Remove");
       remove.type = "button";
       remove.addEventListener("click", function () {
         if (app.removeConfirm !== key) {
           app.removeConfirm = key;
           renderDrawer();
-          const confirmation = Array.from(dom.connectionsBody.querySelectorAll("[data-connection-key]")).find(function (node) { return node.getAttribute("data-connection-key") === key; });
+          const confirmation = Array.from(rail.querySelectorAll("[data-connection-key]")).find(function (node) { return node.getAttribute("data-connection-key") === key; });
           if (confirmation) { const button = confirmation.querySelector(".is-danger"); if (button) button.focus(); }
           return;
         }
         app.removeConfirm = null;
-        runConnectionAction("remove", connection, key, card, message, null, urlInput);
+        runConnectionAction("remove", connection, key, card, message, null, urlInput, protocolSelect);
       });
       actions.appendChild(save);
       actions.appendChild(test);
@@ -7094,38 +7163,11 @@
       form.appendChild(actions);
       form.addEventListener("submit", function (event) {
         event.preventDefault();
-        const keyInput = byId(keyId);
-        runConnectionAction("save", connection, key, card, message, keyInput, urlInput);
+        runConnectionAction("save", connection, key, card, message, keyInput, urlInput, protocolSelect);
       });
       card.appendChild(form);
       body.appendChild(card);
-    });
-
-    const choices = dom.providerChoices;
-    choices.replaceChildren();
-    const activeIds = new Set(connections.map(function (connection) { return textValue(connection.id) || textValue(connection.provider); }));
-    const providers = app.providers || fallbackProviders();
-    const inactive = providers.filter(function (provider) { return provider.builtin && !provider.active && !activeIds.has(textValue(provider.id)); });
-    if (!inactive.length) choices.appendChild(el("p", "connection-empty", app.providersLoading ? "Loading providers…" : "All built-in providers are active."));
-    inactive.forEach(function (provider) {
-      const button = el("button", "provider-choice");
-      button.type = "button";
-      button.disabled = app.providerActionBusy;
-      button.appendChild(providerMark(null, null, provider.name, provider.id));
-      button.appendChild(el("span", "provider-choice-name", provider.name));
-      button.appendChild(el("span", "provider-choice-add", "Add"));
-      button.addEventListener("click", function () { addExistingProvider(provider); });
-      choices.appendChild(button);
-    });
-    const modeSelect = byId("customProviderMode");
-    const keyField = byId("customProviderKeyField");
-    const keyInput = byId("customProviderKey");
-    if (modeSelect && keyField && keyInput) {
-      keyField.hidden = modeSelect.value === "local";
-      keyInput.required = modeSelect.value !== "local";
     }
-    if (dom.customProviderSubmit) dom.customProviderSubmit.disabled = app.providerActionBusy;
-    if (dom.providerChoices) dom.providerChoices.setAttribute("aria-busy", String(app.providersLoading || app.providerActionBusy));
     if (dom.settingsScroll) window.requestAnimationFrame(function () { dom.settingsScroll.scrollTop = scroll; });
   }
 
@@ -7487,21 +7529,76 @@
     body.appendChild(signoutRow);
   }
 
+  function mediaAudioPlaying() {
+    const status = isRecord(app.media.status) ? app.media.status : null;
+    const session = currentMusicSession();
+
+    return Boolean(session && session.playing === true && status && status.held !== true);
+  }
+
   function audioListeningState() {
-    return Boolean(app.audio.capturing && app.audio.audible);
+    if (app.audio.capturing) return Boolean(app.audio.audible);
+    return mediaAudioPlaying();
   }
 
   function audioAutoEqualizerOn() {
     return app.prefs.audioAutoVisualizer !== false;
   }
 
-  // Auto equalizer wins while sound plays; otherwise the saved Dots/Equalizer choice applies.
+  function audioBackgroundEnabled() {
+    return app.prefs.audioBackground === "visualizer" || audioAutoEqualizerOn();
+  }
+
+  function paintAudioBgToggle(button) {
+    if (!button) return;
+    const enabled = audioBackgroundEnabled();
+    attr(button, "aria-pressed", String(enabled));
+    button.classList.toggle("is-active", Boolean(app.audio.visualizerActive));
+    attr(button, "aria-label", enabled ? "Audio background on" : "Audio background off");
+    button.title = enabled ? "Audio background on · click for plain dots" : "Audio background off · click for audio bars";
+  }
+
+  function updateAudioBgToggleUi() {
+    document.querySelectorAll("#audioBgToggle, [data-audio-bg-toggle]").forEach(paintAudioBgToggle);
+  }
+
+  function buildAudioBgToggleButton(extraClass) {
+    const button = el("button", "icon-btn audio-bg-toggle" + (extraClass ? " " + extraClass : ""));
+    button.type = "button";
+    button.setAttribute("data-audio-bg-toggle", "");
+    button.appendChild(makeIcon("audioBars"));
+    button.addEventListener("click", toggleAudioBackground);
+    paintAudioBgToggle(button);
+    return button;
+  }
+
+  function toggleAudioBackground() {
+    const enabled = audioBackgroundEnabled();
+    if (enabled) {
+      app.prefs.audioBackground = "dots";
+      app.prefs.audioAutoVisualizer = false;
+    } else {
+      app.prefs.audioBackground = "visualizer";
+      app.prefs.audioAutoVisualizer = true;
+    }
+    savePrefs();
+    syncAudioBackground();
+    updateThemeAudioUi();
+    if (!enabled && typeof pollMedia === "function") pollMedia();
+    announce(enabled ? "Audio background off. Plain dots." : "Audio background on.");
+  }
+
+
   function effectiveAudioBackground() {
     if (audioListeningState() && audioAutoEqualizerOn()) return "visualizer";
     return app.prefs.audioBackground === "visualizer" ? "visualizer" : "dots";
   }
 
   function syncAudioBackground() {
+    const ambientActive = Boolean(!app.audio.capturing && mediaAudioPlaying() && effectiveAudioBackground() === "visualizer");
+    if (window.HarborAudioBg && typeof window.HarborAudioBg.setAmbient === "function") {
+      try { window.HarborAudioBg.setAmbient(ambientActive); } catch (error) { console.warn("Harbor audio background failed:", error); }
+    }
     const active = Boolean(audioListeningState() && effectiveAudioBackground() === "visualizer");
     if (window.HarborAudioBg && typeof window.HarborAudioBg.setMode === "function") {
       try { window.HarborAudioBg.setMode(active ? "visualizer" : "dots"); } catch (error) { console.warn("Harbor audio background failed:", error); }
@@ -7509,6 +7606,7 @@
     const changed = app.audio.visualizerActive !== active;
     app.audio.visualizerActive = active;
     document.documentElement.classList.toggle("has-audio-bg", active);
+    if (typeof updateAudioBgToggleUi === "function") updateAudioBgToggleUi();
     if (!changed || !window.HarborVanta) return;
     try {
       if (active) {
@@ -7530,7 +7628,7 @@
     row.appendChild(input);
     const copy = el("span", "theme-audio-auto-copy");
     copy.appendChild(el("span", "theme-audio-auto-title", "Auto equalizer"));
-    copy.appendChild(el("span", "theme-audio-auto-note", "Use the equalizer bars when Harbor detects sound. Picking Dots during playback turns this off."));
+    copy.appendChild(el("span", "theme-audio-auto-note", "Use the equalizer bars when Harbor detects sound or a playing track. Turn this off to keep dots during playback."));
     row.appendChild(copy);
     return row;
   }
@@ -7540,6 +7638,7 @@
     savePrefs();
     syncAudioBackground();
     updateThemeAudioUi();
+    if (app.prefs.audioAutoVisualizer && typeof pollMedia === "function") pollMedia();
     announce(app.prefs.audioAutoVisualizer ? "Auto equalizer on." : "Auto equalizer off.");
   }
 
@@ -7627,8 +7726,11 @@
     const starting = Boolean(app.audio.starting);
     const audible = capturing && Boolean(app.audio.audible);
     const autoOn = audioAutoEqualizerOn();
-    // Keep the subsection (and its Stop listening button) visible while capture is active,
-    // even before sound is detected, so a silent tab share can always be stopped here.
+    const mediaPlaying = !capturing && !starting && mediaAudioPlaying();
+    const following = mediaPlaying && autoOn;
+    const autoBars = mediaPlaying && effectiveAudioBackground() === "visualizer";
+
+
     const listening = capturing;
     if (toggle) {
       const label = toggle.querySelector(".theme-audio-trigger-text");
@@ -7636,8 +7738,8 @@
       toggle.setAttribute("aria-expanded", String(Boolean(app.audio.menuOpen && !capturing && !starting)));
       toggle.setAttribute("aria-label", capturing ? "Stop audio listening" : "Start audio listening");
       toggle.title = capturing ? "Stop listening to audio" : "Listen to tab, screen, or microphone audio";
-      toggle.classList.toggle("is-listening", capturing);
-      toggle.classList.toggle("is-audible", audible);
+      toggle.classList.toggle("is-listening", capturing || autoBars);
+      toggle.classList.toggle("is-audible", audible || autoBars);
       toggle.disabled = starting;
     }
     if (menu) {
@@ -7655,6 +7757,7 @@
       if (error) copy = error;
       else if (starting) copy = "Waiting for audio access. Pick a tab or screen in the browser prompt.";
       else if (waiting) copy = "Listening for audio. Start playback to make the visualizer react.";
+      else if (following) copy = "Media is playing. The equalizer switches automatically.";
       status.hidden = !copy;
       status.textContent = copy;
       status.classList.toggle("is-error", Boolean(error));
@@ -7828,8 +7931,122 @@
     return section;
   }
 
+  function buildUpdateSection() {
+    const section = el("section", "settings-card settings-update");
+    section.setAttribute("aria-labelledby", "updateTitle");
+    const head = el("div", "drawer-section-head");
+    const title = el("h3", "setting-label", "Updates");
+    title.id = "updateTitle";
+    head.appendChild(title);
+    head.appendChild(el("p", "drawer-intro", "Update Harbor to a newer version. Your data folder, connections, PIN, and browser settings are kept."));
+    section.appendChild(head);
+    const row = el("div", "update-actions");
+    const status = el("p", "update-status");
+    attr(status, "role", "status");
+    attr(status, "aria-live", "polite");
+    const check = el("button", "btn btn-sm update-check-btn", "Check for updates");
+    check.type = "button";
+    const apply = el("button", "btn btn-sm btn-primary update-apply-btn", "Update Harbor");
+    apply.type = "button";
+    const cancel = el("button", "btn btn-sm update-cancel-btn", "Cancel");
+    cancel.type = "button";
+    row.appendChild(check);
+    row.appendChild(apply);
+    row.appendChild(cancel);
+    section.appendChild(row);
+    section.appendChild(status);
+    function paint() {
+      const state = app.update;
+      status.hidden = !state.message;
+      status.className = "update-status" + (state.tone ? " is-" + state.tone : "");
+      status.textContent = state.message || "";
+      check.disabled = state.checking || state.applying;
+      check.textContent = state.checking ? "Checking…" : "Check for updates";
+      apply.hidden = !state.applyAvailable || state.applying;
+      apply.disabled = state.checking || state.applying;
+      apply.textContent = state.applying ? "Updating…" : (state.confirmApply ? "Confirm update" : "Update Harbor");
+      cancel.hidden = !state.applyAvailable || !state.confirmApply || state.applying;
+      cancel.disabled = state.checking || state.applying;
+    }
+    check.addEventListener("click", async function () {
+      if (app.update.checking || app.update.applying) return;
+      app.update.checking = true;
+      app.update.tone = "pending";
+      app.update.message = "Checking GitHub for a newer version…";
+      app.update.applyAvailable = false;
+      app.update.confirmApply = false;
+      paint();
+      try {
+        const result = await requestJSON(UPDATE_CHECK_URL);
+        app.update.info = result;
+        if (result && result.available) {
+          app.update.applyAvailable = true;
+          app.update.tone = "success";
+          app.update.message = "Version " + (textValue(result.latestVersion) || "new") + " is available. You have " + (textValue(result.currentVersion) || "this version") + ".";
+        } else {
+          app.update.tone = "success";
+          app.update.message = "Harbor is up to date (v" + (textValue(result && result.currentVersion) || "?") + ").";
+        }
+      } catch (error) {
+        app.update.tone = "error";
+        app.update.message = errorMessage(error);
+      } finally {
+        app.update.checking = false;
+        paint();
+      }
+    });
+    apply.addEventListener("click", async function () {
+      if (app.update.checking || app.update.applying) return;
+      if (!app.update.confirmApply) {
+        app.update.confirmApply = true;
+        app.update.tone = "pending";
+        app.update.message = "Click Confirm update to replace Harbor app files. Your data, connections, and settings are kept.";
+        paint();
+        return;
+      }
+      app.update.confirmApply = false;
+      app.update.applying = true;
+      app.update.tone = "pending";
+      app.update.message = "Downloading and installing the update…";
+      paint();
+      try {
+        const result = await requestJSON(UPDATE_APPLY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: 120000,
+          body: "{}"
+        });
+        app.update.applyAvailable = false;
+        app.update.tone = "success";
+        const updateMessage = textValue(result && result.message) || "Update installed.";
+        app.update.message = updateMessage +
+          (result && result.restartRequired && !/Restart Harbor/i.test(updateMessage) ? " Restart Harbor to finish." : "");
+        announce("Harbor updated. Restart Harbor to finish.");
+      } catch (error) {
+        app.update.tone = "error";
+        app.update.message = errorMessage(error);
+      } finally {
+        app.update.applying = false;
+        paint();
+      }
+    });
+    cancel.addEventListener("click", function () {
+      if (app.update.applying) return;
+      app.update.confirmApply = false;
+      app.update.tone = "";
+      app.update.message = app.update.info && app.update.info.available
+        ? "Version " + (textValue(app.update.info.latestVersion) || "new") + " is available."
+        : "";
+      paint();
+    });
+    paint();
+    return section;
+  }
+
   function buildSettingsView(view) {
     dom.connectionsBody = null;
+    dom.connectionsRail = null;
+    dom.addProviderPanel = null;
     dom.providerChoices = null;
     dom.customProviderForm = null;
     dom.customProviderSubmit = null;
@@ -7844,21 +8061,17 @@
     if (template && template.content) page.appendChild(template.content.cloneNode(true));
     const footnote = page.querySelector(".settings-footnote");
     const themes = buildThemesSection();
-    const firstAppearance = page.querySelector(".appearance-row");
-    if (firstAppearance) page.insertBefore(themes, firstAppearance);
-    else if (footnote) page.insertBefore(themes, footnote);
-    else page.appendChild(themes);
+    const updates = buildUpdateSection();
     const prefs = buildPrefsSection();
     const keybinds = buildKeybindsSection();
-    if (footnote) {
-      page.insertBefore(prefs, footnote);
-      page.insertBefore(keybinds, footnote);
-    } else {
-      page.appendChild(prefs);
-      page.appendChild(keybinds);
-    }
+    [themes, updates, prefs, keybinds].forEach(function (section) {
+      if (footnote) page.insertBefore(section, footnote);
+      else page.appendChild(section);
+    });
     view.appendChild(page);
     dom.connectionsBody = page.querySelector("#connectionsBody");
+    dom.connectionsRail = page.querySelector("#connectionsRail");
+    dom.addProviderPanel = page.querySelector("#addProviderPanel");
     dom.providerChoices = page.querySelector("#providerChoices");
     dom.customProviderForm = page.querySelector("#customProviderForm");
     dom.customProviderSubmit = page.querySelector("#customProviderSubmit");
@@ -7884,22 +8097,25 @@
   async function submitCustomProvider(event) {
     event.preventDefault();
     const name = byId("customProviderName").value.trim();
-    const mode = byId("customProviderMode").value;
+    const protocolSelect = byId("customProviderProtocol");
+    const protocol = protocolSelect ? protocolSelect.value : "openai";
     const baseUrl = byId("customProviderUrl").value.trim();
     const apiKey = byId("customProviderKey").value.trim();
     const message = byId("customProviderMessage");
     message.hidden = false;
     message.className = "connection-message is-error";
     if (!name) { message.textContent = "Enter a provider name."; byId("customProviderName").focus(); return; }
-    if (mode !== "local" && !apiKey) { message.textContent = "Enter an API key."; byId("customProviderKey").focus(); return; }
+    if (protocol !== "openai" && protocol !== "anthropic") { message.textContent = "Choose the OpenAI SDK or the Anthropic SDK."; return; }
     if (baseUrl && !/^https?:\/\//i.test(baseUrl)) { message.textContent = "Use a URL that starts with http:// or https://."; byId("customProviderUrl").focus(); return; }
     app.providerActionBusy = true;
     dom.customProviderSubmit.disabled = true;
     message.className = "connection-message is-pending";
     message.textContent = "Adding provider…";
     try {
-      await requestJSON(CONNECTIONS_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, mode: mode, baseUrl: baseUrl, apiKey: apiKey }) });
+
+      await requestJSON(CONNECTIONS_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, mode: "apiKey", protocol: protocol, baseUrl: baseUrl, apiKey: apiKey || undefined }) });
       byId("customProviderForm").reset();
+      if (protocolSelect) { protocolSelect.value = "openai"; refreshSelectControl(protocolSelect); }
       message.className = "connection-message is-success";
       message.textContent = "Provider added.";
       await loadState({ silent: true, force: true });
@@ -7910,15 +8126,16 @@
     } finally { app.providerActionBusy = false; if (dom.customProviderSubmit) dom.customProviderSubmit.disabled = false; if (dom.connectionsBody && dom.connectionsBody.isConnected) renderDrawer(); }
   }
 
-  async function runConnectionAction(action, connection, key, card, messageNode, keyInput, urlInput) {
+  async function runConnectionAction(action, connection, key, card, messageNode, keyInput, urlInput, protocolInput) {
     if (app.connectionBusy.has(key)) return;
     const provider = textValue(connection.provider) || textValue(connection.id);
+    const custom = connection.builtin === false || provider.indexOf("custom-") === 0;
     if (!provider) {
       app.connectionNotice.set(key, { tone: "error", text: "No provider id for this connection." });
       renderDrawer();
       return;
     }
-    if (action === "save" && keyInput && !keyInput.value.trim() && !connection.configured && !connection.maskedKey && provider !== "opencode") {
+    if (action === "save" && keyInput && !keyInput.value.trim() && !connection.configured && !connection.maskedKey && provider !== "opencode" && !custom) {
       app.connectionNotice.set(key, { tone: "error", text: "Add a key first." });
       messageNode.hidden = false;
       messageNode.className = "connection-message is-error";
@@ -7942,7 +8159,10 @@
         const result = await requestJSON(CONNECTIONS_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: provider, apiKey: apiKey || undefined, baseUrl: baseUrl })
+          body: JSON.stringify(Object.assign(
+            { provider: provider, apiKey: apiKey || undefined, baseUrl: baseUrl },
+            custom && protocolInput ? { protocol: protocolInput.value } : {}
+          ))
         });
         if (result && result.ok === false) throw new Error(firstString(result.message, result.error) || "The server rejected the connection.");
         if (keyInput) keyInput.value = "";
@@ -7966,6 +8186,7 @@
         if (keyInput) keyInput.value = "";
         app.connectionNotice.delete(key);
         app.removeConfirm = null;
+        if (app.connectionsSelected === key) app.connectionsSelected = null;
         notice = { tone: "success", text: "Provider removed." };
       }
       if (action !== "remove") app.connectionNotice.set(key, notice);
@@ -8069,10 +8290,10 @@
     const settingsReady = app.section === "settings" && app.data && dom.connectionsBody && dom.connectionsBody.isConnected;
     const silent = Boolean(options && options.silent) && !(options && options.force);
     const chatHomeReady = app.section === "chat" && !app.chat.conversation && app.data;
-    // A stats poll must never rebuild the view under someone who is typing:
-    // replacing the DOM cuts off the draft and drops focus/caret. Keep the
-    // content, refresh the topbar only, and let renderContent's typing guard
-    // restore focus if a forced refresh rebuilds anyway.
+
+
+
+
     const typing = isTypingNow();
     const sameView = Boolean(app.data) && currentViewSignature() === app.renderedSignature;
     const keepContent = Boolean(app.data) && (sameView || (!(options && options.force) &&
@@ -8184,11 +8405,6 @@
   function applySidebarState(scope) {
     const root = document.querySelector(".app");
     if (root) root.classList.toggle("is-sidebar-collapsed", Boolean(app.sidebarCollapsed));
-    const choiceRoot = scope && typeof scope.querySelectorAll === "function" ? scope : document;
-    choiceRoot.querySelectorAll("[data-sidebar-choice]").forEach(function (button) {
-      const collapsed = button.getAttribute("data-sidebar-choice") === "collapsed";
-      attr(button, "aria-pressed", String(collapsed === Boolean(app.sidebarCollapsed)));
-    });
     if (dom.sidebarToggle) {
       attr(dom.sidebarToggle, "aria-expanded", String(!app.sidebarCollapsed));
       attr(dom.sidebarToggle, "aria-label", app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar");
@@ -8223,7 +8439,7 @@
         await navigator.clipboard.writeText(value);
         return true;
       } catch (error) {
-        /* fall through */
+
       }
     }
     const input = el("textarea");
@@ -8360,7 +8576,7 @@
           updateLiveTimeDom();
         }
       } catch (error) {
-        /* Live polling is best effort. The main state poll still runs. */
+
       } finally {
         app.livePromise = null;
       }
@@ -8418,7 +8634,7 @@
     updateInstallButton();
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {
-        navigator.serviceWorker.register("/sw.js").catch(function () { /* PWA support is optional. */ });
+        navigator.serviceWorker.register("/sw.js").catch(function () {   });
       });
     }
   }
@@ -9028,11 +9244,6 @@
         openSettingsPage();
         return;
       }
-      const sidebarChoice = event.target.closest("[data-sidebar-choice]");
-      if (sidebarChoice) {
-        setSidebarCollapsed(sidebarChoice.getAttribute("data-sidebar-choice") === "collapsed", true);
-        return;
-      }
       if (app.spawn.open && event.target === byId("spawnLayer")) {
         closeSpawnDialog();
         return;
@@ -9070,6 +9281,7 @@
       setChatRailOpen(!app.chat.railOpen, { fromTopbar: true });
     });
     dom.refreshBtn.addEventListener("click", refreshData);
+    if (dom.audioBgToggle) dom.audioBgToggle.addEventListener("click", toggleAudioBackground);
     if (dom.installBtn) dom.installBtn.addEventListener("click", installApp);
     document.addEventListener("submit", function (event) {
       const customForm = event.target && event.target.id === "customProviderForm" ? event.target : null;
@@ -9078,7 +9290,6 @@
       submitCustomProvider(customForm);
     });
     document.addEventListener("change", function (event) {
-      if (event.target && event.target.id === "customProviderMode") renderDrawer();
       const autoToggle = event.target && event.target.closest ? event.target.closest("[data-audio-auto]") : null;
       if (autoToggle) setAudioAutoVisualizer(autoToggle.checked);
     });
@@ -9250,6 +9461,10 @@
     app.media.started = false;
     app.media.loading = false;
     app.media.seq += 1;
+    app.media.status = null;
+    app.media.error = "";
+    syncAudioBackground();
+    updateThemeAudioUi();
     if (app.chatMenu) closeChatContextMenu(false);
   }
 
@@ -9431,7 +9646,7 @@
     const ids = [
       ["pageTitle", "pageTitle"], ["liveDot", "liveDot"], ["liveLabel", "liveLabel"],
       ["generatedTime", "generatedTime"], ["syncState", "syncState"],
-      ["refreshBtn", "refreshBtn"], ["installBtn", "installBtn"], ["chatRailToggle", "chatRailToggle"], ["errorRegion", "errorRegion"], ["content", "content"],
+      ["refreshBtn", "refreshBtn"], ["installBtn", "installBtn"], ["audioBgToggle", "audioBgToggle"], ["chatRailToggle", "chatRailToggle"], ["errorRegion", "errorRegion"], ["content", "content"],
       ["main", "main"], ["sidebar", "sidebar"], ["nav", "primaryNav"], ["navToggle", "navToggle"], ["navBackdrop", "navBackdrop"],
       ["navSettings", "navSettings"], ["sidebarToggle", "sidebarToggle"],
       ["announcer", "announcer"]

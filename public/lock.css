@@ -1,4 +1,4 @@
-/* Harbor lock screen. Scoped to .lock-screen so it does not affect the app. */
+
 html.harbor-locked body {
   overflow: hidden;
   overscroll-behavior: none;

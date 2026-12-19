@@ -1,8 +1,8 @@
-// Startup hardening checks for server.mjs.
-// Run: node --test tests/server-start.test.mjs
-//
-// Every server here runs on a throwaway port (127.0.0.1 or the machine's own
-// interface address) with a temporary HARBOR_DATA_DIR. Nothing touches 5573.
+
+
+
+
+
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -21,8 +21,8 @@ const EXIT_WAIT_MS = 15_000;
 function lanAddress() {
   const entries = Object.values(networkInterfaces()).flat()
     .filter((entry) => entry && !entry.internal && entry.family === 'IPv4');
-  // Prefer a real private address so the "wildcard binds but loopback answers
-  // from the stale server" case is realistic; fall back to any local one.
+
+
   return (entries.find((entry) => /^192\.168\./.test(entry.address))
     || entries.find((entry) => /^10\./.test(entry.address))
     || entries[0] || null)?.address || '127.0.0.1';
@@ -43,8 +43,8 @@ function close(server) {
   });
 }
 
-// A stand-in for an older Harbor: any HTTP answer on the port, and no
-// /api/auth/status route, like the server started before PIN auth existed.
+
+
 function fakeStaleHarbor(status = 404) {
   return createServer((request, response) => {
     response.writeHead(status, { 'Content-Type': 'application/json' });
@@ -132,8 +132,8 @@ function tempDataDir() {
   return mkdtempSync(path.join(tmpdir(), 'harbor-start-test-'));
 }
 
-// Picks a port that is currently free on both the LAN address and loopback by
-// letting the OS choose one, then releasing it.
+
+
 async function freePort(host) {
   const probe = createServer();
   const port = await listen(probe, 0, host);
@@ -155,9 +155,9 @@ test('an existing listener on the loopback address makes Harbor exit non-zero', 
     assert.match(state.stderr, new RegExp(`127\\.0\\.0\\.1:${port}`));
     assert.match(state.stderr, /Close every Harbor window/);
     assert.match(state.stderr, /never stops processes on its own/);
-    // The probe finished and the process left without binding anything.
+
     assert.doesNotMatch(state.stdout, /Harbor listening/);
-    // The stale server is untouched.
+
     const answer = await request(port, '127.0.0.1');
     assert.equal(answer.status, 404);
   } finally {
@@ -168,9 +168,9 @@ test('an existing listener on the loopback address makes Harbor exit non-zero', 
 });
 
 test('HARBOR_HOST=0.0.0.0 still refuses to start when only 127.0.0.1 answers', async (t) => {
-  // This is the Windows failure being fixed: the wildcard bind would succeed
-  // next to a loopback-only listener (and the reverse), so only the probe can
-  // catch it.
+
+
+
   const lan = lanAddress();
   if (lan === '127.0.0.1') {
     t.skip('no non-loopback IPv4 interface to reproduce the LAN case');
@@ -223,7 +223,7 @@ test('HARBOR_SKIP_PORT_CHECK=1 bypasses only the probe, not the bind', async () 
     const result = await waitForExit(state);
     assert.notEqual(result, 'timeout', `server did not exit; stderr=${state.stderr}`);
     assert.notEqual(result.code, 0);
-    // Preflight wording is gone; the real bind error is reported instead.
+
     assert.doesNotMatch(state.stderr, /Something answered on/);
     assert.match(state.stderr, new RegExp(`port ${port} is already in use by another process`));
   } finally {
@@ -251,12 +251,12 @@ test('a fresh Harbor starts on a free port and reports apiVersion identity', asy
     assert.ok(status, `server did not answer; stderr=${state.stderr}`);
     assert.equal(status.status, 200);
     const body = JSON.parse(status.body);
-    // Existing shape is unchanged ...
+
     assert.equal(body.ok, true);
     assert.equal(typeof body.configured, 'boolean');
     assert.equal(typeof body.authenticated, 'boolean');
     assert.match(String(body.deviceId), /^[0-9a-f-]{36}$/i);
-    // ... and carries the identity fields.
+
     assert.equal(body.service, 'harbor');
     assert.equal(body.apiVersion, 2);
     assert.equal(typeof body.serverVersion, 'string');
@@ -269,8 +269,8 @@ test('a fresh Harbor starts on a free port and reports apiVersion identity', asy
     assert.equal(version.status, 200);
     assert.equal(JSON.parse(version.body).apiVersion, 2);
 
-    // Health keeps its original fields and gains the same identity, but it is
-    // behind the PIN gate.
+
+
     const health = await request(port, '127.0.0.1', '/api/health');
     assert.equal(health.status, 401);
   } finally {
@@ -293,7 +293,7 @@ test('HARBOR_PUBLIC_HOSTS allows only the listed tunnel host names', async () =>
       try {
         const answer = await request(port, '127.0.0.1', '/api/version');
         if (answer.status === 200) { ready = true; break; }
-      } catch { /* Not listening yet. */ }
+      } catch {   }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(ready, `Harbor did not start; stderr=${state.stderr}`);
@@ -306,12 +306,12 @@ test('HARBOR_PUBLIC_HOSTS allows only the listed tunnel host names', async () =>
     const second = await requestWithHeaders(port, { hostHeader: 'second.example:5573' });
     assert.equal(second.status, 200);
 
-    // Exact names only: another tunnel host name is still rejected.
+
     const otherTunnel = await requestWithHeaders(port, { hostHeader: 'other-tunnel.trycloudflare.com' });
     assert.equal(otherTunnel.status, 403);
     assert.match(otherTunnel.body, /Forbidden host/);
 
-    // Same-origin POST works through the tunnel host; cross-origin POST does not.
+
     const crossOrigin = await requestWithHeaders(port, {
       hostHeader: 'demo-tunnel.trycloudflare.com', path: '/api/auth/login', method: 'POST',
       origin: 'https://evil.example', body: JSON.stringify({ pin: '0000' }),
@@ -351,7 +351,7 @@ test('failed logins through a loopback tunnel are locked out per Cf-Connecting-I
       try {
         const answer = await request(port, '127.0.0.1', '/api/version');
         if (answer.status === 200) { ready = true; break; }
-      } catch { /* Not listening yet. */ }
+      } catch {   }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(ready, `Harbor did not start; stderr=${state.stderr}`);
@@ -368,9 +368,9 @@ test('failed logins through a loopback tunnel are locked out per Cf-Connecting-I
     assert.deepEqual(statuses, [401, 401, 401, 401, 401]);
     assert.equal((await login('203.0.113.9')).status, 429, 'remote client is locked out after 5 failures');
 
-    // Another tunnel client has its own bucket.
+
     assert.equal((await login('198.51.100.7')).status, 401, 'other remote client is not locked out');
-    // A direct local login (no Cloudflare header) has its own bucket too.
+
     assert.equal((await login('')).status, 401, 'local browser is not locked out by remote failures');
   } finally {
     await stop(state);
@@ -442,7 +442,7 @@ test('restart helper refuses a foreign node process whose file name contains ser
       try {
         const answer = await request(port, '127.0.0.1', '/');
         if (answer.status === 200) { ready = true; break; }
-      } catch { /* Not listening yet. */ }
+      } catch {   }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(ready, 'foreign node server did not start');
@@ -452,7 +452,7 @@ test('restart helper refuses a foreign node process whose file name contains ser
     assert.match(text, new RegExp(`pid\\(s\\) ${child.pid} listen on port ${port} but are not node server\\.mjs`));
     assert.match(text, /Nothing was stopped/);
     assert.doesNotMatch(text, /would stop Harbor pid/);
-    // The foreign process is untouched and still answers.
+
     const after = await request(port, '127.0.0.1', '/');
     assert.equal(after.status, 200);
   } finally {
@@ -473,7 +473,7 @@ test('restart helper recognizes this project\'s Harbor server on a test port', {
       try {
         const answer = await request(port, '127.0.0.1', '/api/version');
         if (answer.status === 200) { ready = true; break; }
-      } catch { /* Not listening yet. */ }
+      } catch {   }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(ready, `Harbor did not start; stderr=${state.stderr}`);

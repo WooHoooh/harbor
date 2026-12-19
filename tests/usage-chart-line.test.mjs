@@ -229,7 +229,7 @@ test("maxValue fixes the scale to match the bar axis ceiling", () => {
   assertFinitePath(result.linePath);
   assertPathInBounds(result.linePath, DEFAULT_PLOT);
 
-  // A maxValue below the data peak never clips the line.
+
   const normal = api.geometry(bucketTokens([0, 50, 100]), { maxValue: 60 });
   assert.equal(normal.points[2].y, DEFAULT_PLOT.top);
 });

@@ -1,19 +1,19 @@
-// Harbor PIN auth foundation (Node built-ins only).
-//
-// Security invariants:
-// - The PIN is never stored or logged in plaintext: only a scrypt salt+hash
-//   in data/auth.json (mode 0600, atomic write).
-// - Session tokens are 32 random bytes; only their SHA-256 hash is stored.
-// - Fail closed: with no (or a corrupt) config, `configured` is false and
-//   login is rejected. There is no default/hardcoded PIN anywhere.
-// - Devices get a server-generated UUID (harbor_device cookie). Sessions are
-//   bound to that device: authenticate() requires the session cookie AND the
-//   matching device cookie.
-// - Cookies are HttpOnly + SameSite=Strict + Path=/ with NO Secure flag so
-//   they work over plain LAN HTTP (this is a local-first LAN dashboard).
-//
-// All methods are synchronous (small sync file I/O, single-process server).
-// Callers may still `await` them safely.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,8 +23,8 @@ import { fileURLToPath } from 'node:url';
 export const DEVICE_COOKIE = 'harbor_device';
 export const SESSION_COOKIE = 'harbor_session';
 
-const DEVICE_MAX_AGE = 31536000; // 1 year, seconds
-const SESSION_MAX_AGE = 2592000; // 30 days, seconds
+const DEVICE_MAX_AGE = 31536000;
+const SESSION_MAX_AGE = 2592000;
 const DEFAULT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_FAILURES = 5;
 const DEFAULT_LOCKOUT_MS = 60000;
@@ -62,7 +62,7 @@ function truncate(value, max = 256) {
   return text.length > max ? text.slice(0, max) : text;
 }
 
-// --- PIN hashing (exported for scripts/set-pin.mjs) ---------------------------
+
 
 export function hashPin(pin, { scrypt = DEFAULT_SCRYPT, now = Date.now() } = {}) {
   if (!isValidPin(pin)) {
@@ -100,7 +100,7 @@ export function verifyPin(pin, record) {
   }
 }
 
-// --- Cookies (exported helpers; no dependencies) ------------------------------
+
 
 export function parseCookieHeader(header) {
   const out = {};
@@ -111,14 +111,14 @@ export function parseCookieHeader(header) {
     const name = part.slice(0, eq).trim();
     if (!name || name in out) continue;
     let value = part.slice(eq + 1).trim();
-    try { value = decodeURIComponent(value); } catch { /* keep raw value */ }
+    try { value = decodeURIComponent(value); } catch {   }
     out[name] = value;
   }
   return out;
 }
 
-// Accepts a cookie-header string, a Node req ({headers:{cookie}}), or a
-// plain {cookie: '...'} object. Anything else yields {}.
+
+
 export function parseCookies(reqOrHeader) {
   if (typeof reqOrHeader === 'string') return parseCookieHeader(reqOrHeader);
   if (!reqOrHeader || typeof reqOrHeader !== 'object') return {};
@@ -139,7 +139,7 @@ function clearSessionCookie() {
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 
-// --- Config file ---------------------------------------------------------------
+
 
 export function resolveDataDir(dataDir) {
   const chosen = dataDir || process.env.HARBOR_DATA_DIR || path.join(ROOT_DIR, 'data');
@@ -158,8 +158,8 @@ function normalizeConfig(raw) {
   const base = emptyAuthConfig();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
   base.version = Number(raw.version) || 1;
-  // A malformed pin record is treated as "not configured" (fail closed)
-  // rather than trusted; verifyPin() also refuses malformed records.
+
+
   if (raw.pin && typeof raw.pin === 'object' && raw.pin.algo === 'scrypt' && raw.pin.salt && raw.pin.hash) {
     base.pin = raw.pin;
   }
@@ -174,8 +174,8 @@ function normalizeConfig(raw) {
   return base;
 }
 
-// Returns a normalized config, or null when no file exists.
-// Throws AuthError{code:'config_invalid'} when the file exists but is unreadable.
+
+
 export function loadAuthConfig(dataDir) {
   const file = resolveAuthConfigPath(dataDir);
   if (!existsSync(file)) return null;
@@ -188,8 +188,8 @@ export function loadAuthConfig(dataDir) {
   return normalizeConfig(parsed);
 }
 
-// Atomic write: temp file in the same directory, then rename. Mode 0600
-// (best-effort on Windows, where POSIX modes are largely ignored).
+
+
 export function saveAuthConfig(dataDir, config) {
   const file = resolveAuthConfigPath(dataDir);
   const dir = path.dirname(file);
@@ -198,11 +198,11 @@ export function saveAuthConfig(dataDir, config) {
   const tmp = `${file}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
   try {
     writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600 });
-    try { chmodSync(tmp, 0o600); } catch { /* best effort */ }
+    try { chmodSync(tmp, 0o600); } catch {   }
     renameSync(tmp, file);
-    try { chmodSync(file, 0o600); } catch { /* best effort */ }
+    try { chmodSync(file, 0o600); } catch {   }
   } catch (err) {
-    try { rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    try { rmSync(tmp, { force: true }); } catch {   }
     throw err;
   }
   return normalized;
@@ -232,7 +232,7 @@ function ipFrom(req, fallback) {
   return String(req?.socket?.remoteAddress || req?.connection?.remoteAddress || req?.ip || '');
 }
 
-// --- createAuth -----------------------------------------------------------------
+
 
 export function createAuth(options = {}) {
   const dataDir = resolveDataDir(options.dataDir);
@@ -243,10 +243,10 @@ export function createAuth(options = {}) {
   const lockoutMs = Number(options.lockoutMs) || DEFAULT_LOCKOUT_MS;
   const scryptOptions = options.scrypt && typeof options.scrypt === 'object' ? options.scrypt : DEFAULT_SCRYPT;
 
-  // Failed-login rate limiting is in-memory per client IP so rotating the
-  // device UUID cannot bypass the lockout. It resets on process restart
-  // (acceptable for a local-first single-process dashboard); PIN storage and
-  // sessions are the durable part.
+
+
+
+
   const failures = new Map();
 
   function loadInternal() {
@@ -266,7 +266,7 @@ export function createAuth(options = {}) {
     return config.sessions.length !== before;
   }
 
-  // Registers/updates a device. Returns true when the config changed.
+
   function ensureDevice(config, deviceId, userAgent, nowMs) {
     const existing = config.devices.find((d) => d.id === deviceId);
     if (!existing) {
@@ -295,8 +295,8 @@ export function createAuth(options = {}) {
     };
   }
 
-  // Core session check against an already-loaded config. Mutates config
-  // (prune/touch) and reports whether the caller should persist it.
+
+
   function authenticateWithConfig(config, cookies, nowMs) {
     const presentedDevice = isValidDeviceId(cookies[DEVICE_COOKIE]) ? cookies[DEVICE_COOKIE] : null;
     const denied = { authenticated: false, deviceId: presentedDevice, session: null, dirty: false, tokenHash: null };
@@ -309,7 +309,7 @@ export function createAuth(options = {}) {
     if (!session) return { ...denied, dirty };
     const expiresAt = Date.parse(session.expiresAt);
     if (!Number.isFinite(expiresAt) || expiresAt <= nowMs) return { ...denied, dirty };
-    // Device binding: the session is only valid with its own device cookie.
+
     if (session.deviceId !== presentedDevice) return { ...denied, dirty };
     const last = Date.parse(session.lastSeenAt);
     if (!Number.isFinite(last) || nowMs - last > TOUCH_THROTTLE_MS) {
@@ -323,8 +323,8 @@ export function createAuth(options = {}) {
     return `ip:${ip || ''}`;
   }
 
-  // Returns a locked AuthError or null; resets the counter once a served
-  // lockout has expired.
+
+
   function lockedError(key, nowMs) {
     const entry = failures.get(key);
     if (!entry) return null;
@@ -340,7 +340,7 @@ export function createAuth(options = {}) {
     return null;
   }
 
-  // Records one failure and returns the generic invalid-PIN error to throw.
+
   function recordFailure(key, nowMs) {
     const entry = failures.get(key) || { count: 0, lockedUntil: 0 };
     entry.count += 1;
@@ -374,9 +374,9 @@ export function createAuth(options = {}) {
     }
     let dirty = false;
     if (config) {
-      // Anonymous status probes only prune expired sessions. Devices are
-      // registered on a successful login, so LAN visitors and health probes
-      // cannot grow the trusted-device registry.
+
+
+
       dirty = pruneSessions(config, nowMs) || dirty;
     }
     const authn = authenticateWithConfig(config, cookies, nowMs);
@@ -449,8 +449,8 @@ export function createAuth(options = {}) {
         if (config.sessions.length !== before) saveAuthConfig(dataDir, config);
       }
     }
-    // The device cookie is intentionally kept so the UDID stays stable
-    // across logout/login on the same browser.
+
+
     return { setCookies: [clearSessionCookie()] };
   }
 
@@ -476,8 +476,8 @@ export function createAuth(options = {}) {
     }
     failures.delete(key);
 
-    // Rehash the PIN and invalidate every OTHER session. The session that
-    // performed the change stays valid, so setCookies is intentionally [].
+
+
     const currentHash = sha256Hex(cookies[SESSION_COOKIE] || '');
     config.pin = hashPin(newPin, { scrypt: scryptOptions, now: nowMs });
     config.sessions = config.sessions.filter((s) => hashEqual(s.tokenHash, currentHash));
@@ -502,8 +502,8 @@ export function createAuth(options = {}) {
     return { deviceId, devices };
   }
 
-  // First-run PIN creation. Only works while no PIN is configured; changes
-  // after setup go through changePin() with the current PIN.
+
+
   function setupPin({ pin, req, userAgent } = {}) {
     const nowMs = now();
     if (!isValidPin(pin)) {

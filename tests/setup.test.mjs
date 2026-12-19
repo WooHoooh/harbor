@@ -1,6 +1,6 @@
-// First-run browser setup and per-user path defaults.
-// Uses a throwaway port and temporary HARBOR_DATA_DIR; never touches live data
-// on port 5573 and never asks for administrator permission.
+
+
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
@@ -105,7 +105,7 @@ async function startServer(dataDir, port) {
     try {
       const version = await http(port, '/api/version');
       if (version.status === 200) return { child, exited, output: () => output };
-    } catch { /* Not listening yet. */ }
+    } catch {   }
     await new Promise((resolve) => setTimeout(resolve, 120));
   }
   child.kill();

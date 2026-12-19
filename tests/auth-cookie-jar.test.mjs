@@ -1,5 +1,5 @@
-// Zero-dependency checks for the auth cookie jar used by smoke.mjs.
-// Run: node --test tests/auth-cookie-jar.test.mjs
+
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

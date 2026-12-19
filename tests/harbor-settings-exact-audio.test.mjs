@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Contract checks for the exact-numbers setting and the Themes audio-background subsection.
-// Run: node tests/harbor-settings-exact-audio.test.mjs
+
+
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,18 +31,22 @@ function functionBlock(source, name) {
 
 function loadAudioRuntime() {
   const names = [
-    'audioListeningState', 'audioAutoEqualizerOn', 'effectiveAudioBackground',
+    'currentMusicSession', 'mediaAudioPlaying', 'audioListeningState', 'audioAutoEqualizerOn', 'effectiveAudioBackground',
     'syncAudioBackground', 'setAudioAutoVisualizer', 'chooseAudioBackground', 'handleAudioBgState'
   ];
-  const calls = { modes: [], vanta: [], announcements: [], saved: 0, ui: 0, classes: {} };
+  const calls = { modes: [], vanta: [], ambient: [], announcements: [], saved: 0, ui: 0, classes: {} };
   const state = {
     prefs: { audioBackground: 'dots', audioAutoVisualizer: true },
-    audio: { menuOpen: false, capturing: false, audible: false, starting: false, source: '', error: '', visualizerActive: false }
+    audio: { menuOpen: false, capturing: false, audible: false, starting: false, source: '', error: '', visualizerActive: false },
+    media: { status: null }
   };
   const context = {
     app: state,
     window: {
-      HarborAudioBg: { setMode(mode) { calls.modes.push(mode); } },
+      HarborAudioBg: {
+        setMode(mode) { calls.modes.push(mode); },
+        setAmbient(active) { calls.ambient.push(Boolean(active)); }
+      },
       HarborVanta: {
         stop() { calls.vanta.push('stop'); },
         start() { calls.vanta.push('start'); return Promise.resolve(); }
@@ -53,7 +57,8 @@ function loadAudioRuntime() {
     savePrefs() { calls.saved += 1; },
     updateThemeAudioUi() { calls.ui += 1; },
     announce(message) { calls.announcements.push(message); },
-    textValue(value) { return typeof value === 'string' ? value.trim() : ''; }
+    textValue(value) { return typeof value === 'string' ? value.trim() : ''; },
+    isRecord(value) { return Boolean(value) && typeof value === 'object' && !Array.isArray(value); }
   };
   vm.createContext(context);
   const code = names.map(function (name) { return functionSource(app, name); }).join('\n');
@@ -78,7 +83,9 @@ test('exact numbers pref formats token counts without K/M/B abbreviations', () =
   assert.match(prefsSection, /prefExactNumbers/, 'Settings must render the exact numbers checkbox');
   assert.match(prefsSection, /app\.prefs\.exactNumbers = exactToggle\.checked/, 'checkbox must save the pref');
   assert.match(prefsSection, /Exact numbers/, 'checkbox needs a visible label');
-  assert.match(app, /HarborOverviewAnalytics\.render\(view, app\.data, \{ exactNumbers: app\.prefs\.exactNumbers === true \}\)/, 'Overview analytics must receive exactNumbers');
+  assert.match(app, /spendView:\s*"spent"/, 'spendView must default to spent');
+  assert.match(app, /spendView:\s*source\.spendView === "saved" \? "saved" : "spent"/, 'readPrefs must restore the spend view choice');
+  assert.match(app, /HarborOverviewAnalytics\.render\(view, app\.data, \{[\s\S]*?exactNumbers: app\.prefs\.exactNumbers === true,[\s\S]*?spendView: app\.prefs\.spendView === "saved" \? "saved" : "spent",[\s\S]*?onSpendViewChange: function \(next\) \{[\s\S]*?app\.prefs\.spendView = next === "saved" \? "saved" : "spent";[\s\S]*?savePrefs\(\);[\s\S]*?\}\)/, 'Overview analytics must receive exactNumbers and the spend view with a saved toggle handler');
   assert.match(overview, /function render\(container, state, options\)/, 'overview render must accept options');
   assert.match(overview, /exactNumbers \? formatInteger\(value\) : compactNumber\(value\)/, 'overview compact values must switch to full integers');
 });
@@ -99,6 +106,7 @@ test('Themes has an audio subsection below themes with a stop control while capt
   assert.match(ui, /data-audio-bg-choice/, 'subsection must offer dots and visualizer choices');
   assert.match(ui, /\[\["dots", "Dots"\], \["visualizer", "Equalizer"\]\]/, 'choices must be Dots and Equalizer');
   assert.match(ui, /data-audio-stop/, 'subsection needs a stop listening button');
+  assert.match(ui, /Media is playing\. The equalizer switches automatically\./, 'Themes must explain automatic media detection');
 
   const sync = functionBlock(app, 'syncAudioBackground');
   assert.match(sync, /audioListeningState\(\) && effectiveAudioBackground\(\) === "visualizer"/, 'visualizer must only run while listening');
@@ -125,7 +133,7 @@ test('Themes has an audio subsection below themes with a stop control while capt
   assert.match(themes, /\.theme-audio-live\.is-waiting::before/, 'waiting audio badge needs a quieter dot');
   assert.match(index, /href="audio-bg\.css"/);
   assert.match(index, /src="audio-bg\.js"/);
-  assert.match(sw, /const CACHE = 'harbor-shell-v25';/);
+  assert.match(sw, /const CACHE = 'harbor-shell-v27';/);
   assert.match(sw, /'\/audio-bg\.css'/);
   assert.match(sw, /'\/audio-bg\.js'/);
 });
@@ -188,6 +196,60 @@ test('auto equalizer runs the saved functions through sound, silence, toggles, a
   api.chooseAudioBackground('visualizer');
   assert.equal(state.prefs.audioBackground, 'visualizer');
   assert.equal(calls.announcements.at(-1), 'Equalizer background.');
+});
+
+test('a playing media session drives the equalizer automatically without manual capture', () => {
+  assert.match(app, /function mediaAudioPlaying\(\)/, 'app.js must read playback state from the media session');
+  const { api, state, calls } = loadAudioRuntime();
+  state.media.status = { available: true, session: { playing: true, title: 'Track' } };
+  api.handleAudioBgState({ capturing: false, audible: false, source: '', error: '' });
+  assert.equal(api.effectiveAudioBackground(), 'visualizer', 'auto equalizer must pick the bars while media plays');
+  assert.equal(calls.ambient.at(-1), true, 'playing media must turn on ambient visualizer mode');
+  assert.equal(calls.modes.at(-1), 'visualizer');
+  assert.equal(calls.vanta.at(-1), 'stop', 'dots stop while the automatic bars run');
+  assert.equal(calls.classes['has-audio-bg'], true);
+
+  state.media.status = { available: true, session: { playing: false } };
+  api.handleAudioBgState({ capturing: false, audible: false });
+  assert.equal(calls.ambient.at(-1), false, 'paused media must turn ambient mode off');
+  assert.equal(calls.modes.at(-1), 'dots');
+  assert.equal(calls.vanta.at(-1), 'start');
+  assert.equal(calls.classes['has-audio-bg'], false);
+
+  state.media.status = { available: true, session: { playing: true } };
+  state.prefs.audioAutoVisualizer = false;
+  state.prefs.audioBackground = 'dots';
+  api.handleAudioBgState({ capturing: false, audible: false });
+  assert.equal(calls.modes.at(-1), 'dots', 'Auto equalizer off keeps dots while media plays');
+  assert.equal(calls.ambient.at(-1), false, 'Auto equalizer off keeps ambient mode off when dots are chosen');
+
+  state.prefs.audioBackground = 'visualizer';
+  api.handleAudioBgState({ capturing: false, audible: false });
+  assert.equal(calls.modes.at(-1), 'visualizer', 'manual Equalizer still runs with Auto equalizer off');
+  assert.equal(calls.ambient.at(-1), true, 'manual Equalizer turns ambient mode on while media plays');
+
+  state.prefs.audioAutoVisualizer = true;
+  state.prefs.audioBackground = 'dots';
+  api.handleAudioBgState({ capturing: true, audible: false });
+  assert.equal(calls.ambient.at(-1), false, 'real capture takes over from ambient mode');
+  assert.equal(calls.modes.at(-1), 'dots', 'silent capture keeps dots even while media plays');
+
+  state.media.status = { available: true, held: true, session: { playing: true } };
+  api.handleAudioBgState({ capturing: false, audible: false });
+  assert.equal(calls.ambient.at(-1), false, 'held polls must not keep ambient bars running after playback ends');
+  assert.equal(calls.modes.at(-1), 'dots');
+
+  state.media.status = { available: false, session: null };
+  api.handleAudioBgState({ capturing: false, audible: false });
+  assert.equal(calls.ambient.at(-1), false, 'unavailable media must not turn on ambient mode');
+  assert.equal(calls.modes.at(-1), 'dots');
+
+  const poll = functionBlock(app, 'pollMedia');
+  assert.match(poll, /app\.prefs\.musicWidget === false && !audioAutoEqualizerOn\(\)/, 'hidden widget must keep polling while Auto equalizer is on');
+  assert.match(poll, /syncAudioBackground\(\);\s*updateThemeAudioUi\(\);/, 'every media poll must refresh the automatic equalizer');
+  const stopPolling = functionBlock(app, 'stopPolling');
+  assert.match(stopPolling, /app\.media\.status = null/, 'stopping polling must clear stale media playback');
+  assert.match(stopPolling, /syncAudioBackground\(\)/, 'stopping polling must stop the automatic equalizer');
 });
 
 test('auto equalizer controls appear in the audio menu and active audio subsection', () => {

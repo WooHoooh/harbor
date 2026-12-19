@@ -1,6 +1,6 @@
-' scripts/start-hidden.vbs - start Harbor without a console window.
-' Used by the optional "Start with Windows" registry entry. Server output is
-' appended to data\startup.log so startup problems can be checked later.
+
+
+
 
 Option Explicit
 

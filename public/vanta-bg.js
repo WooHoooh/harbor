@@ -1,31 +1,31 @@
-/* Harbor background layer — Vanta.js DOTS on a locally vendored three.js.
- *
- * Load after the vendor scripts; all four are classic scripts, so `defer` keeps this
- * relative order and lets the DOM parse first:
- *
- *   <link rel="stylesheet" href="vanta-bg.css">
- *   <script src="vendor/three.min.js" defer></script>
- *   <script src="vendor/vanta.dots.min.js" defer></script>
- *   <script src="vanta-bg.js" defer></script>
- *
- * Without the two vendor <script> tags this file fetches them once after first paint and
- * falls back to the static dots if that fails. `data-vanta="eager"` on this tag skips the
- * idle wait and starts the renderer as soon as the DOM is ready.
- *
- * Public API: window.HarborVanta = { start, stop, setTheme, isRunning, isFallback, themes }
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 (function (root) {
   "use strict";
 
   var doc = root.document;
   if (!doc) return;
-  if (root.HarborVanta && root.HarborVanta.__module) return; // idempotent on double include
+  if (root.HarborVanta && root.HarborVanta.__module) return;
 
   var LAYER_ID = "vantaBg";
   var REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
   var MAX_PIXEL_RATIO = 2;
 
-  // Fallbacks when the theme variables are missing; the runtime values come from CSS.
+
   var THEMES = {
     dark: { background: 0x080808, dot: 0xffffff, clearAlpha: 0.86, fallbackDot: "rgba(255, 255, 255, .34)" },
     light: { background: 0xf3f3f3, dot: 0x2a2a2a, clearAlpha: 0.84, fallbackDot: "rgba(0, 0, 0, .2)" }
@@ -91,7 +91,7 @@
     };
   }
 
-  // Same mobile test the vendor bundle uses, so scale and pixel ratio agree.
+
   function isMobile() {
     var ua = (root.navigator && root.navigator.userAgent) || "";
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || root.innerWidth < 600;
@@ -118,7 +118,7 @@
     }
   }
 
-  // ---- DOM -------------------------------------------------------------------------------------
+
 
   function newLayer() {
     var layer = doc.createElement("div");
@@ -127,8 +127,8 @@
     layer.setAttribute("aria-hidden", "true");
     layer.setAttribute("role", "presentation");
     layer.dataset.theme = currentTheme();
-    // Second child: a static dot field that stays put once Vanta has run. Vanta's prepareEl pass
-    // repositions children that are still `position: static`, so this one is declared fixed.
+
+
     var fallback = doc.createElement("div");
     fallback.className = "vanta-bg-fallback";
     fallback.setAttribute("aria-hidden", "true");
@@ -153,7 +153,7 @@
     }
     if (!doc.body) return null;
     var built = newLayer();
-    // First child of body: it paints under .app and above the body background.
+
     doc.body.insertBefore(built.layer, doc.body.firstChild);
     state.layer = built.layer;
     state.fallback = built.fallback;
@@ -173,7 +173,7 @@
     if (on) state.layer.classList.remove("is-running");
   }
 
-  // ---- vendor --------------------------------------------------------------------------------
+
 
   function vendorUrl(file) {
     var script = doc.currentScript;
@@ -194,7 +194,7 @@
         script.remove();
         reject(new Error("failed to load vendor/" + file));
       };
-      // Assign src only after the handlers exist; a cached file can finish synchronously.
+
       script.src = vendorUrl(file);
       (doc.head || doc.body || doc.documentElement).appendChild(script);
     });
@@ -218,7 +218,7 @@
     return state.loading;
   }
 
-  // ---- effect --------------------------------------------------------------------------------
+
 
   function rendererSettings() {
     var config = themeConfig(state.theme);
@@ -242,11 +242,11 @@
         renderer.setClearAlpha(settings.clearAlpha);
       }
     } catch (error) {
-      // Older renderers may reject a clear alpha; the CSS background still matches.
+
     }
   }
 
-  // Vanta binds these in its constructor; pause/resume rebinds exactly what was bound.
+
   function bindEffectListeners(effect) {
     if (!effect) return;
     var add = root.addEventListener ? root.addEventListener.bind(root) : null;
@@ -286,15 +286,15 @@
     try {
       if (typeof root.cancelAnimationFrame === "function") root.cancelAnimationFrame(effect.req);
     } catch (error) {
-      // Nothing animating yet.
+
     }
     detachListeners(effect);
     state.running = false;
     if (state.layer) state.layer.classList.remove("is-running");
   }
 
-  // A paused effect (hidden tab, reduced motion, live theme swap) can still die when Vanta's
-  // API changes underneath us; treat any failure as "use the static dots".
+
+
   function effectUsable(effect) {
     try {
       if (!effect || !effect.renderer || typeof effect.getCanvasElement !== "function") return false;
@@ -336,14 +336,14 @@
     try {
       if (typeof effect.destroy === "function") effect.destroy();
     } catch (error) {
-      // Renderer already gone (context loss).
+
     }
     detachListeners(effect);
     try {
       var canvas = effect.getCanvasElement && effect.getCanvasElement();
       if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
     } catch (error) {
-      // Canvas already detached.
+
     }
     state.effect = null;
     state.running = false;
@@ -356,14 +356,14 @@
     try {
       effect.renderer.render(effect.scene, effect.camera);
     } catch (error) {
-      // Leave the CSS fallback visible.
+
     }
   }
 
   function createEffect() {
     var layer = ensureLayer();
     if (!layer) return false;
-    // A previous attempt may have left a dead canvas behind.
+
     Array.prototype.forEach.call(layer.querySelectorAll("canvas"), function (canvas) { canvas.remove(); });
     destroyEffect();
 
@@ -395,10 +395,10 @@
       warn("DOTS failed: " + error.message);
       return false;
     }
-    // Vanta logs instead of throwing for missing THREE/WebGL; a real canvas is the proof of life.
+
     if (!effect || !effect.renderer || !effect.getCanvasElement || !effect.getCanvasElement()) {
       if (effect && typeof effect.destroy === "function") {
-        try { effect.destroy(); } catch (error) { /* partial init */ }
+        try { effect.destroy(); } catch (error) {   }
       }
       return false;
     }
@@ -413,7 +413,7 @@
     return true;
   }
 
-  // ---- theme ---------------------------------------------------------------------------------
+
 
   function syncTheme() {
     var next = currentTheme();
@@ -446,7 +446,7 @@
     if (!state.running) drawOnce();
   }
 
-  // Colors follow html[data-theme] and html[data-theme-name]; this also works when the attributes are set directly.
+
   function setTheme(theme) {
     var next = theme === "light" ? "light" : "dark";
     if (doc.documentElement.getAttribute("data-theme") !== next) doc.documentElement.setAttribute("data-theme", next);
@@ -461,11 +461,11 @@
       state.themeObserver = new root.MutationObserver(syncTheme);
       state.themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-theme-name", "class"] });
     } catch (error) {
-      // No MutationObserver: callers can still use HarborVanta.setTheme.
+
     }
   }
 
-  // ---- lifecycle -----------------------------------------------------------------------------
+
 
   function watchReducedMotion() {
     var media = null;
@@ -497,14 +497,14 @@
   }
 
   function watchPage() {
-    // Stop the render loop while the tab is hidden; resume on return.
+
     doc.addEventListener("visibilitychange", function () {
       if (!state.effect) return;
       if (doc.hidden) pauseAnimation();
       else if (!state.reduced) resumeAnimation();
     });
 
-    // GPU reset / tab discard: show static dots rather than a cleared canvas.
+
     doc.addEventListener("webglcontextlost", function (event) {
       if (!state.layer || !state.layer.contains(event.target)) return;
       event.preventDefault();
@@ -515,7 +515,7 @@
       setFallback(true);
     }, true);
 
-    // Some drivers fail on the first frames only; check once the effect has had a chance to run.
+
     root.setTimeout(function () {
       if (state.effect && !state.reduced && !state.running) {
         pauseAnimation();
@@ -531,12 +531,12 @@
         }
         destroyEffect();
       } catch (error) {
-        // Page is going away.
+
       }
     });
   }
 
-  // ---- public API ----------------------------------------------------------------------------
+
 
   function start() {
     var layer = ensureLayer();
@@ -599,7 +599,7 @@
     watchPage();
     watchTheme();
     if (doc.hidden && !state.reduced) {
-      // The page opens in a background tab; visibilitychange will start it.
+
       doc.addEventListener("visibilitychange", function startOnShow() {
         if (doc.hidden) return;
         doc.removeEventListener("visibilitychange", startOnShow);
@@ -611,7 +611,7 @@
       start();
       return;
     }
-    // Decoration only: let the app paint its first frame before the renderer spins up.
+
     if (typeof root.requestIdleCallback === "function") root.requestIdleCallback(function () { start(); }, { timeout: 2000 });
     else root.setTimeout(function () { start(); }, 700);
   }
@@ -624,7 +624,7 @@
     isRunning: isRunning,
     isFallback: isFallback,
     themes: THEMES,
-    // Most recent warnings, for debugging without the console.
+
     log: []
   };
 

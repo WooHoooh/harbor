@@ -1,6 +1,6 @@
-﻿// Generates the PWA icon set from public/harbor-mark.svg with headless Chromium
-// (renders the real SVG at 1024px), then downscales with Pillow if available.
-// Usage from the repo root: node scripts/make-pwa-icons.mjs  -> writes public/icons/pwa/*.png
+﻿
+
+
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

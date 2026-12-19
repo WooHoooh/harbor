@@ -1,6 +1,6 @@
-// setup.mjs - optional Windows "start with Windows" helper for first-run setup.
-// The registry entry lives in HKLM, so changing it needs administrator rights.
-// windows-startup.ps1 asks for elevation through UAC and returns one JSON line.
+
+
+
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -20,7 +20,7 @@ function lastJsonLine(text) {
       const parsed = JSON.parse(lines[index]);
       if (parsed && typeof parsed === 'object') return parsed;
     } catch {
-      // Keep looking for the JSON result line.
+
     }
   }
   return null;
@@ -45,7 +45,7 @@ function runStartupScript(args, timeoutMs) {
       resolve(result);
     };
     const timer = setTimeout(() => {
-      try { child.kill(); } catch { /* Already gone. */ }
+      try { child.kill(); } catch {   }
       finish({ ok: false, enabled: false, error: 'The Windows startup helper timed out.' });
     }, timeoutMs);
     if (timer.unref) timer.unref();
@@ -104,7 +104,7 @@ export async function setWindowsStartup(enabled) {
   }
   const result = await runStartupScript([enabled ? '-Enable' : '-Disable', '-Elevate'], CHANGE_TIMEOUT_MS);
   let status = { enabled: false };
-  try { status = await getWindowsStartupStatus(); } catch { /* Report the change result below. */ }
+  try { status = await getWindowsStartupStatus(); } catch {   }
   return {
     ok: result.ok === true,
     supported: true,

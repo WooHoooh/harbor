@@ -1,30 +1,30 @@
-/* Harbor usage trend line
- * Dependency-free geometry for the usage trend chart.
- *
- * Browser:
- *   <script src="usage-chart-line.js"></script>
- *   window.HarborUsageLine.geometry(buckets, options)
- *
- * CommonJS:
- *   const usageLine = require("./public/usage-chart-line.js");
- *
- * geometry(buckets, options)
- *   buckets: [{ tokens: number, ... }]. Missing, invalid, or negative token
- *     values are treated as zero.
- *   options: { width, height, margin: { left, right, top, bottom }, maxValue }.
- *     Defaults: width 920, height 280,
- *     margin { left: 64, right: 18, top: 18, bottom: 42 }.
- *     maxValue optionally fixes the top of the scale (for example, to match
- *     the axis ceiling used by the bars); it never shrinks below the data max.
- *   Returns { points, linePath, areaPath }.
- *     points: [{ x, y, value, index }], centered in equal-width bucket slots.
- *     linePath: a monotone cubic SVG path.
- *     areaPath: the same curve closed to the plot baseline for a subtle fill.
- *
- * smoothPath(points)
- *   Returns just the monotone cubic SVG path for ascending { x, y } points.
- *   Empty input returns an empty string.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 (function (root, factory) {
   "use strict";
 
@@ -121,7 +121,7 @@
       }
     }
 
-    // Degenerate or unsorted input still produces a finite, usable path.
+
     if (!ascending) {
       var straight = [];
       for (i = 1; i < points.length; i += 1) {

@@ -1,13 +1,13 @@
-/* ==========================================================================
-   Harbor UI refresh: compact composer pickers, collapsible Conversations rail,
-   usage trend line, and settings toggle polish. Loaded last (after lock.css),
-   so every rule is scoped to the app views and never touches .lock-*.
-   Breakpoints: desktop >= 981px, tablet/mobile <= 980px, phone <= 640px.
-   ========================================================================== */
 
-/* --------------------------------------------------------------------------
-   1. Conversations rail: hide message previews and add desktop close/collapse.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
+
+
+
+
 .chat-item-last {
   display: none !important;
 }
@@ -38,7 +38,7 @@
     display: none !important;
   }
 
-  /* Keep the close control easy to find and use. */
+
   .chat-sidebar-head .chat-list-close {
     opacity: 1;
     border-radius: 8px;
@@ -50,8 +50,8 @@
     opacity: 1;
   }
 
-  /* Single column while the rail is closed. Scoped to desktop so the mobile
-     drawer at <= 980px keeps its existing open/close behavior. */
+
+
   .chat-layout.is-rail-closed,
   .workspace.is-rail-closed > .chat-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -62,13 +62,13 @@
     display: none !important;
   }
 
-  /* Keep the conversation column full-width in the collapsed grid. */
+
   .chat-layout.is-rail-closed .chat-main {
     width: 100%;
     min-width: 0;
   }
 
-  /* Desktop web gets a clear topbar toggle in addition to the rail close icon. */
+
   .chat-rail-topbar-toggle {
     min-width: 112px;
   }
@@ -85,11 +85,11 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   2. Custom-select / picker sizing shared by composer and New chat.
-      custom-select.js wraps selects in .harbor-select > .harbor-select-trigger,
-      so the wrapper and trigger must shrink with the picker shell.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
 .chat-picker > .harbor-select,
 .chat-switch > .harbor-select {
   flex: 1 1 auto;
@@ -130,10 +130,10 @@
   height: 12px;
 }
 
-/* --------------------------------------------------------------------------
-   3. Composer: provider/model/effort tools sit next to Agents + Send and stay
-      compact on desktop. The input keeps the remaining width.
-   -------------------------------------------------------------------------- */
+
+
+
+
 @media (min-width: 981px) {
   .chat-composer-wrap {
     padding: 8px var(--rd-gutter) 12px;
@@ -178,7 +178,7 @@
     max-width: 100%;
   }
 
-  /* The moved model bar loses its old header toolbar chrome. */
+
   .chat-composer-tools .chat-model-bar,
   .chat-composer-model {
     display: flex;
@@ -346,8 +346,8 @@
   }
 }
 
-/* Medium desktop: let the composer tools drop to their own line before the
-   input gets too narrow. */
+
+
 @media (min-width: 981px) and (max-width: 1220px) {
   .chat-composer > .chat-input {
     flex: 1 1 100%;
@@ -370,10 +370,10 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   4. New chat home: compact preset chips and picker row that sits beside the
-      Start chat button (the grid becomes an inline flex row on desktop).
-   -------------------------------------------------------------------------- */
+
+
+
+
 @media (min-width: 981px) {
   .chat-home {
     gap: 14px;
@@ -431,8 +431,8 @@
     gap: 6px 8px;
   }
 
-  /* DOM order may be submit-first or grid-first; always put pickers next to
-     the Start chat button. */
+
+
   .chat-new-actions > .chat-picker-row,
   .chat-new-actions > .chat-new-pickers {
     order: 1;
@@ -532,10 +532,10 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   5. Tablet / mobile (<= 980px): keep the rail drawer behavior, wrap the
-      composer tools onto their own row, and keep controls usable.
-   -------------------------------------------------------------------------- */
+
+
+
+
 @media (max-width: 980px) {
   .chat-home {
     gap: 12px;
@@ -550,7 +550,7 @@
     font-size: 12.5px;
   }
 
-  /* Compact preset chips even on tablet/phone. */
+
   .chat-presets {
     display: flex;
     flex-wrap: wrap;
@@ -663,7 +663,7 @@
     display: none;
   }
 
-  /* Composer: input gets a full row; tools + buttons share the row below. */
+
   .chat-composer-wrap {
     padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
@@ -831,10 +831,10 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   6. Phone (<= 640px): stack the tool row cleanly, keep touch targets usable,
-      and avoid horizontal overflow.
-   -------------------------------------------------------------------------- */
+
+
+
+
 @media (max-width: 640px) {
   .chat-home {
     gap: 10px;
@@ -987,11 +987,11 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   7. Usage chart: soft bars, smooth trend line, gradient area, responsive SVG.
-      The SVG viewBox is matched to the real container width by app.js so labels
-      and strokes keep their true size on phones and desktops.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
 .usage-chart-wrap {
   width: 100%;
   min-width: 0;
@@ -1143,10 +1143,10 @@
   to { opacity: .18; }
 }
 
-/* --------------------------------------------------------------------------
-   8. Settings preference checkbox (usage trend line toggle).
-      buildPrefsSection uses .settings-field / .settings-checkbox.
-   -------------------------------------------------------------------------- */
+
+
+
+
 .settings-checkbox {
   width: 18px;
   height: 18px;
@@ -1178,8 +1178,8 @@
   outline-offset: 2px;
 }
 
-/* Refreshes that rebuild the view keep the same resting state: no entrance
-   fade, slide, or bar rise unless the view is opened fresh. */
+
+
 .view.is-stable,
 .view.is-stable .tree-intro,
 .view.is-stable .agent-card,
@@ -1191,9 +1191,9 @@
   animation: none !important;
 }
 
-/* --------------------------------------------------------------------------
-   9. Motion preferences.
-   -------------------------------------------------------------------------- */
+
+
+
 @media (prefers-reduced-motion: reduce) {
   .usage-trend-area,
   .usage-trend-line,
@@ -1207,11 +1207,11 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   10. Usage chart on phones: keep controls and labels readable, wrap provider
-       chips instead of hiding them behind a horizontal scroll, and keep the
-       chart full width with a taller plot.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
 @media (max-width: 760px) {
   .usage-chart-panel {
     padding: 14px 12px 12px;
@@ -1306,9 +1306,9 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   11. Attachments: the composer + button, upload chips, and sent-file pills.
-   -------------------------------------------------------------------------- */
+
+
+
 .chat-attach-btn {
   display: inline-flex;
   align-items: center;
@@ -1496,7 +1496,7 @@
   font: 10px var(--mono);
 }
 
-/* New chat form: keep the attach + button beside Start chat. */
+
 .chat-new-actions > .chat-attach-btn {
   order: 2;
   flex: 0 0 auto;
@@ -1531,13 +1531,13 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   12. Phone and tablet cleanup (<= 980px): one compact shell row, a slim
-       single-row chat header, a floating conversations button, and a one-row
-       composer toolbar. Desktop >= 981px keeps the original layout.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
 @media (max-width: 980px) {
-  /* Shell: page title and tools share one row instead of two stacked rows. */
+
   .topbar {
     flex-direction: row;
     flex-wrap: nowrap;
@@ -1596,8 +1596,8 @@
     font-size: 10.5px;
   }
 
-  /* Chat shell: drop the repeated "Chat" title and Live label; keep refresh
-     and settings as two quiet icons in the top-right corner. */
+
+
   .app:has(.chat-layout) .topbar {
     justify-content: flex-end;
     gap: 4px;
@@ -1640,8 +1640,8 @@
     display: none;
   }
 
-  /* Conversations toggle floats over the chat header instead of taking its
-     own full-width row. */
+
+
   .chat-main {
     position: relative;
   }
@@ -1675,8 +1675,8 @@
     height: 16px;
   }
 
-  /* New chat home has no conversation header, so the toggle becomes a small
-     pill above the form. */
+
+
   .chat-main:not(:has(> .chat-head)) > .chat-sidebar-toggle {
     position: static;
     align-self: flex-start;
@@ -1704,7 +1704,7 @@
     padding-top: 8px;
   }
 
-  /* Conversation header: title on the left, three icon buttons on the right. */
+
   .chat-main > .chat-head {
     flex-direction: row;
     flex-wrap: nowrap;
@@ -1784,8 +1784,8 @@
     display: none;
   }
 
-  /* Composer: one row of input, then a single toolbar with +, model, effort,
-     and the icon-only Send button. The header already has the Agents button. */
+
+
   .chat-composer-wrap {
     padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
@@ -2032,15 +2032,15 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   6. ChatGPT-style new chat home, colored model marks, live thinking,
-      error bubbles, and fork chips.
-   -------------------------------------------------------------------------- */
-/* --------------------------------------------------------------------------
-   13. Shell sizing on phones and tablets: the top bar strip only belongs to
-       Dashboard. Other views start right under the navigation, and Chat fills
-       the extra height. Desktop keeps the page-title header.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
+
+
+
+
 @media (max-width: 980px) {
   .app:not(.is-dashboard) .topbar {
     display: none !important;
@@ -2055,11 +2055,11 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   14. Live activity row (the old "Working: Ran command" line): it stays at
-       the end of the transcript, expands in place, and shows the running
-       command and its output. The open state survives the one-second poll.
-   -------------------------------------------------------------------------- */
+
+
+
+
+
 .chat-typing {
   display: block;
   padding: 4px 2px;
@@ -2837,25 +2837,11 @@
   }
 }
 
-.chat-filters .chat-filter-chip.is-icon {
-  display: inline-flex;
-  min-width: 30px;
-  align-items: center;
-  justify-content: center;
-  padding: 5px 9px;
-}
 
-.chat-filters .chat-filter-chip.is-icon .model-mark {
-  width: 16px;
-  height: 16px;
-  flex-basis: 16px;
-}
 
-/* --------------------------------------------------------------------------
-   15. New-chat home composer: compact single-row toolbar. Attach, model and
-       effort pickers, and Send share one row with even 6px gaps, and the
-       composer keeps a small footprint on desktop and phones.
-   -------------------------------------------------------------------------- */
+
+
+
 .chat-home.is-chatgpt-home .chatgpt-composer {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -2999,11 +2985,11 @@
   }
 }
 
-/* --------------------------------------------------------------------------
-   16. July layout pass: pack Agents cards, label and sort chat providers,
-       drop the chat-page gap, and keep the active conversation header clean.
-   -------------------------------------------------------------------------- */
-/* Multi-column masonry packs cards tightly without empty row space. */
+
+
+
+
+
 .agent-grid {
   display: block;
   columns: 340px;
@@ -3029,32 +3015,10 @@
   }
 }
 
-/* Chat page fills the viewport under the topbar; an offline banner must not
-   add an empty band above the workspace. The topbar still shows Offline. */
+
+
 .app.is-chat .error-region {
   display: none !important;
-}
-
-/* Provider filters show names, sorted A-Z, and a compact sort control sits
-   between the filters and search box. */
-.chat-filters .chat-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 9px;
-}
-
-.chat-filters .chat-filter-chip .model-mark {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
-}
-
-.chat-filter-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chat-sort-row {
@@ -3176,18 +3140,12 @@
     font-size: 13px;
   }
 
-  /* Named provider chips wrap onto extra lines instead of scrolling sideways. */
-  .chat-filters {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    padding-bottom: 0;
-  }
 }
 
-/* --------------------------------------------------------------------------
-   17. Chat reading surface: keep the conversation column opaque so message
-       text stays readable over the dot and audio backgrounds.
-   -------------------------------------------------------------------------- */
+
+
+
+
 .app.is-chat .chat-layout {
   background: var(--rd-chat-bg);
 }

@@ -201,7 +201,7 @@ function ingestFile(file, messages) {
       try {
         ingest(JSON.parse(line), context, messages);
       } catch {
-        // A malformed log line should not hide the rest of the file.
+
       }
     }
     return;
@@ -210,7 +210,7 @@ function ingestFile(file, messages) {
   try {
     ingest(JSON.parse(text), context, messages);
   } catch {
-    // Non-log JSON files under these roots are ignored.
+
   }
 }
 

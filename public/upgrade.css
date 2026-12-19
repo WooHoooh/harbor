@@ -1,4 +1,4 @@
-/* Harbor upgrade: chat, live agents, usage chart, premium polish. */
+
 
 :root,
 [data-theme="dark"],
@@ -35,7 +35,7 @@ body {
 .install-btn { border-color: var(--line-strong); }
 .install-btn .icon { color: var(--text-2); }
 
-/* Live agent rows */
+
 .agent-last {
   display: -webkit-box;
   overflow: hidden;
@@ -63,7 +63,7 @@ body {
 .agent-activity .icon { width: 12px; height: 12px; flex: none; }
 .agent-activity span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Agents view */
+
 .agent-summary {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   max-width: none;
@@ -255,7 +255,7 @@ body {
 .agent-chat-btn .icon { width: 12px; height: 12px; }
 .agent-link { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; }
 
-/* Usage chart */
+
 .usage-chart-panel {
   padding: 18px 20px 16px;
   border: 1px solid var(--line);
@@ -347,7 +347,7 @@ body {
 .usage-breakdown-value { color: var(--text-2); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .usage-chart-note { margin: 10px 0 0; color: var(--text-3); font-family: var(--mono); font-size: 10px; line-height: 1.5; }
 
-/* Freebuff account block inside the Freebuff usage card */
+
 .freebuff-account {
   display: flex;
   min-width: 0;
@@ -440,7 +440,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Chat view */
+
 .chat-layout {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -678,7 +678,7 @@ body {
 .chat-composer-error { flex: 1 0 100%; margin: 0; color: var(--text); font-size: 11.5px; line-height: 1.45; }
 .chat-main > .empty-state { margin: auto; max-width: 420px; padding: 40px 24px; }
 
-/* Formatting and overflow fixes */
+
 .main, .main-content, .view, .panel, .panel-head, .panel-title-wrap, .agent-body, .agent-card, .chat-main, .chat-messages, .chat-msg-body, .chat-side-panels { min-width: 0; }
 .agent-name, .agent-task, .agent-last, .agent-activity span, .agent-card-name, .agent-card-task, .agent-last-text, .chat-title, .chat-text-block, .chat-msg-body, .chat-activity-detail, .chat-tool-input { overflow-wrap: anywhere; }
 .agent-meta, .agent-card-meta, .chat-head-meta, .chat-item-meta { min-width: 0; }
@@ -726,7 +726,7 @@ textarea { font-family: var(--sans); }
   .usage-chart { min-width: 520px; }
 }
 @media (max-width: 600px) {
-  /* Card content goes edge to edge at phone widths; keep the account block in step. */
+
   .freebuff-account { margin-right: 0; margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -739,7 +739,7 @@ textarea { font-family: var(--sans); }
   .usage-chart-wrap { overflow-x: visible; }
 }
 
-/* Keep the light palette after the later dark token block in styles.css. */
+
 [data-theme="light"] {
   --bg: #f3f3f3;
   --panel: #ffffff;
@@ -768,7 +768,7 @@ textarea { font-family: var(--sans); }
 .usage-split { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .usage-split-item { padding: 3px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--control); color: var(--text-2); font-family: var(--mono); font-size: 10px; }
 
-/* Model family tree */
+
 .model-count-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .model-tree-tools { display: inline-flex; align-items: center; gap: 5px; }
 .model-tree-tool { display: inline-flex; height: 26px; align-items: center; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-3); font: 11px/1 var(--sans); cursor: pointer; transition: border-color 140ms var(--ease), color 140ms var(--ease), background-color 140ms var(--ease); }
@@ -837,9 +837,9 @@ textarea { font-family: var(--sans); }
   .topbar-tools .install-btn { width: 44px; padding: 0; justify-content: center; }
 }
 
-/* ==========================================================================
-   Sidebar rail, Settings page, chat model bar, session panel, + Agents dialog
-   ========================================================================== */
+
+
+
 
 .sidebar-collapse { display: inline-flex; flex: none; width: 32px; height: 32px; color: var(--text-3); }
 .sidebar-collapse:hover { color: var(--text); }
@@ -867,14 +867,13 @@ textarea { font-family: var(--sans); }
   .nav-spacer { display: none; }
 }
 
-/* Settings page */
+
 .settings-page { display: flex; width: 100%; max-width: 980px; flex-direction: column; gap: 16px; }
 .settings-page-head { padding: 2px 0 4px; }
 .settings-page-title { margin: 0; color: var(--text); font-size: 24px; font-weight: 580; letter-spacing: -.03em; }
 .settings-page-copy { max-width: 640px; margin: 6px 0 0; color: var(--text-3); font-size: 12.5px; line-height: 1.55; }
 .settings-card { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .settings-card .drawer-section-head { padding: 0 0 8px; }
-.settings-card .appearance-row:last-child { border-bottom: 0; padding-bottom: 2px; }
 .settings-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .settings-form-grid > .settings-field { padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-soft); }
 .settings-field { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
@@ -902,7 +901,7 @@ textarea { font-family: var(--sans); }
 .settings-card .connection-stack { gap: 0; }
 .settings-card .connection-empty { padding: 12px 0; }
 
-/* Chat additions */
+
 .chat-sidebar-actions { display: flex; flex: none; align-items: center; gap: 5px; }
 .chat-new-btn { display: inline-flex; height: 28px; align-items: center; gap: 5px; }
 .chat-new-btn .icon { width: 12px; height: 12px; }
@@ -946,7 +945,7 @@ textarea { font-family: var(--sans); }
 .chat-model-static { color: var(--text-2); font: 11px var(--mono); }
 .chat-model-new { margin-left: auto; }
 
-/* Provider and model picker: one look in the chat header and on the new chat screen */
+
 .chat-picker-row { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr) minmax(0, .6fr); gap: 11px; align-items: end; }
 .chat-picker { display: inline-flex; min-width: 0; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--control); }
 .chat-picker:focus-within { border-color: var(--text-2); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -991,7 +990,7 @@ textarea { font-family: var(--sans); }
 .session-warning { display: flex; align-items: flex-start; gap: 6px; padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel); color: var(--text); font-size: 10.5px; line-height: 1.45; }
 .session-warning .icon { width: 12px; height: 12px; flex: none; margin-top: 2px; }
 
-/* + Agents dialog */
+
 .spawn-layer { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; background: var(--scrim); }
 .spawn-modal { width: min(680px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 20px 22px 22px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); scrollbar-width: thin; }
 .spawn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

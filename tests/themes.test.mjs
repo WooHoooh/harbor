@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Contract checks for the 20 Harbor themes (10 dark, 10 white) and the More toggle.
-// Run: node tests/themes.test.mjs
+
+
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -127,7 +127,7 @@ test('themes.css styles the picker, and service worker v23 ships it', () => {
   assert.match(index, /<link rel="stylesheet" href="themes\.css">/, 'index.html must load themes.css');
   assert.ok(index.indexOf('href="themes.css"') > index.indexOf('href="overview-analytics.css"'), 'themes.css must load after overview-analytics.css');
   assert.ok(index.indexOf('href="themes.css"') < index.indexOf('src="app.js"'), 'themes.css must load before app.js');
-  assert.match(sw, /const CACHE = 'harbor-shell-v25';/, 'service worker cache must be v25');
+  assert.match(sw, /const CACHE = 'harbor-shell-v27';/, 'service worker cache must be v27');
   assert.match(sw, /'\/themes\.css'/, 'service worker shell must include themes.css');
   assert.doesNotMatch(index, /data-theme-choice="dark"/, 'the old two-button theme switch must be gone');
 });

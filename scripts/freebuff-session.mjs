@@ -1,7 +1,7 @@
-// Creates a short-lived Freebuff CLI config folder for one Harbor chat turn.
-// The CLI reads model and reasoning from settings.json instead of the bridge's
-// /model and /reasoning slash commands, which only open interactive pickers.
-// The real CLI config is never changed.
+
+
+
+
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -98,7 +98,7 @@ function removeKeychainEntry(credentialsPath) {
         env: { ...process.env, HARBOR_FREEBUFF_KEYCHAIN_NAME: name },
       });
     }
-  } catch { /* best effort */ }
+  } catch {   }
 }
 
 export function createFreebuffSession(options = {}) {
@@ -118,7 +118,7 @@ export function createFreebuffSession(options = {}) {
     for (const name of COPY_FILES) {
       const source = path.join(realConfigDir, name);
       if (!fs.existsSync(source)) continue;
-      try { fs.copyFileSync(source, path.join(configDir, name)); } catch { /* optional metadata */ }
+      try { fs.copyFileSync(source, path.join(configDir, name)); } catch {   }
     }
     const base = credentials.default && typeof credentials.default === 'object' ? credentials.default : {};
     const { authToken: _drop, tokenStore: _dropStore, ...rest } = base;
@@ -131,7 +131,7 @@ export function createFreebuffSession(options = {}) {
     }
     fs.symlinkSync(realProjects, projectsLink, 'junction');
   } catch (error) {
-    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }); } catch { /* ignore */ }
+    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }); } catch {   }
     throw error;
   }
   return {
@@ -141,32 +141,32 @@ export function createFreebuffSession(options = {}) {
     async cleanup() {
       if (cleaned) return;
       cleaned = true;
-      // Let the bridge and CLI process exit before removing their config folder.
+
       await new Promise((resolve) => setTimeout(resolve, 900));
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const linkExists = () => {
         try { return fs.lstatSync(projectsLink); } catch { return null; }
       };
-      // Remove credential and config files even if the projects junction stays
-      // locked. Only regular files directly inside the session config folder
-      // are touched, so the real Freebuff projects folder is never changed.
+
+
+
       const removeConfigFiles = () => {
         try {
           for (const entry of fs.readdirSync(configDir, { withFileTypes: true })) {
             if (!entry.isFile()) continue;
-            try { fs.unlinkSync(path.join(configDir, entry.name)); } catch { /* retry later */ }
+            try { fs.unlinkSync(path.join(configDir, entry.name)); } catch {   }
           }
-        } catch { /* config folder may already be gone */ }
+        } catch {   }
       };
       removeConfigFiles();
       for (let attempt = 0; attempt < 12 && linkExists(); attempt += 1) {
         try { fs.rmdirSync(projectsLink); } catch {
-          try { fs.unlinkSync(projectsLink); } catch { /* retry below */ }
+          try { fs.unlinkSync(projectsLink); } catch {   }
         }
         if (linkExists()) await sleep(200);
       }
-      // Never recurse into a projects path that is still a link or folder: it
-      // may point at the real Freebuff projects directory.
+
+
       const stillLinked = linkExists();
       if (!stillLinked) {
         for (let attempt = 0; attempt < 6; attempt += 1) {

@@ -1,6 +1,6 @@
-/* Harbor Tree — standalone orchestration map.
-   API: window.HarborTree = { mount(container, state, opts), update(state, opts), destroy() }
-   No dependencies. Styles live in tree.css. */
+
+
+
 (function () {
   "use strict";
 
@@ -324,7 +324,7 @@
     return raw;
   }
 
-  /* ---------- icons ---------- */
+
 
   function buildGlyph(parts, viewBox) {
     var svg = svgEl("svg", {
@@ -627,7 +627,7 @@
     }
   }
 
-  /* ---------- data ---------- */
+
 
   function normalizeAgents(input, liveOnly) {
     var source = Array.isArray(input)
@@ -753,7 +753,7 @@
     return list;
   }
 
-  /* ---------- options and layout ---------- */
+
 
   function defaultOptions() {
     return {
@@ -928,7 +928,7 @@
     return computeWideLayout(groups, 0, stageHeight);
   }
 
-  /* ---------- tree ---------- */
+
 
   function Tree(host, state, opts) {
     uid += 1;
@@ -970,7 +970,7 @@
 
     this.storageKey = textValue(this.options.storageKey) || DEFAULT_STORAGE_KEY;
     this.pinnedIds = new Set(readStoredIds(this.storageKey + ".pins"));
-    this.pinnedIds.delete("root"); // The root is always shown and cannot be pruned.
+    this.pinnedIds.delete("root");
     this.removedIds = new Set(readStoredIds(this.storageKey + ".removed"));
     this.renames = readStoredNames(this.storageKey + ".renames");
     this.showRemoved = false;
@@ -1229,7 +1229,7 @@
     try {
       button.focus({ preventScroll: true });
     } catch (error) {
-      try { button.focus(); } catch (error2) { /* Focus is best effort. */ }
+      try { button.focus(); } catch (error2) {   }
     }
   };
 
@@ -1303,7 +1303,7 @@
       try {
         this.options.onTreeChange(this.getSummary());
       } catch (error) {
-        /* The host page summary is optional. */
+
       }
     }
   };
@@ -1329,7 +1329,7 @@
     allAgents.forEach(function (agent) {
       var renamed = cleanName(this.renames[agent.id]);
       if (renamed) agent.name = renamed;
-      // A deleted node that becomes active again returns to the tree. Delete is for idle nodes.
+
       if (agent.active && this.removedIds.has(agent.id)) {
         this.removedIds.delete(agent.id);
         removedChanged = true;
@@ -1843,7 +1843,7 @@
     return this.agents.some(function (agent) { return agent.active; });
   };
 
-  /* ---------- interaction ---------- */
+
 
   Tree.prototype.onNodeEnter = function (id) {
     if (this.pinId) return;
@@ -1907,7 +1907,7 @@
         try {
           self.blurredNode.blur();
         } catch (error) {
-          /* Blur is best effort. */
+
         }
       }
       self.blurredNode = null;
@@ -2328,7 +2328,7 @@
     this.focusTarget(next);
   };
 
-  /* ---------- node actions ---------- */
+
 
   Tree.prototype.makeNodeMenuButton = function (id) {
     var self = this;
@@ -2578,7 +2578,7 @@
       input.focus();
       input.select();
     } catch (error) {
-      /* Focus is best effort. */
+
     }
   };
 
@@ -2704,7 +2704,7 @@
     else this.toast(count ? "Hiding " + count + " inactive or deleted" + noun + "." : "Showing active nodes only.");
   };
 
-  /* ---------- view transform ---------- */
+
 
   Tree.prototype.applyTransform = function () {
     if (!this.world) return;
@@ -2826,8 +2826,8 @@
       if (closest(".htree-card,.htree-controls")) return;
       var nodeTarget = closest(".htree-node,.htree-root");
       if (nodeTarget) {
-        /* Mouse and pen keep native clicks, hover and right-click. A touch that
-           starts on a node is tracked for long-press actions and pinch. */
+
+
         if (event.pointerType !== "touch") return;
         self.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, interactive: true });
         if (self.pointers.size === 1) self.beginLongPress(event, nodeTarget);
@@ -2843,7 +2843,7 @@
       try {
         self.stage.setPointerCapture(event.pointerId);
       } catch (error) {
-        /* Pointer capture is best effort. */
+
       }
       if (self.pointers.size === 1) {
         self.drag = {
@@ -2896,7 +2896,7 @@
       try {
         self.stage.releasePointerCapture(event.pointerId);
       } catch (error) {
-        /* Ignore lost capture. */
+
       }
       if (self.pointers.size < 2) self.pinch = null;
       if (!self.pointers.size) {

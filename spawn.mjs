@@ -1,8 +1,8 @@
-// spawn.mjs - Harbor "+ Agents". DeepAI Code agents (1-10) and Freebuff tasks (one at a time).
-// DeepAI launches go through the xqc-swarm helper, which starts real DeepAI Code
-// conversations in the local DeepAI Code desktop app. Freebuff launches the
-// contact helper detached so Harbor can keep serving; the chat appears in the
-// Freebuff surface once the CLI creates it.
+
+
+
+
+
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -96,7 +96,7 @@ function runProcess(file, args, options = {}) {
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      try { child.kill(); } catch { /* ignore */ }
+      try { child.kill(); } catch {   }
       resolve({ code: null, stdout, stderr, timedOut: true });
     }, options.timeoutMs || 60000);
     timeout.unref?.();
@@ -441,7 +441,7 @@ async function spawnFreebuff(input, prompt) {
       message: 'Freebuff did not start.',
     };
   }
-  child.on('error', () => { /* the helper records its own failures; Harbor only starts the run */ });
+  child.on('error', () => {   });
   child.unref();
 
   return {

@@ -1,11 +1,11 @@
-// collectors/live.mjs - read-only discovery of live local agent processes.
-// Zero dependencies, Node built-ins only. Never throws, never touches the network.
-//
-// Windows: one read-only PowerShell CIM query (async execFile, windowsHide, no
-// shell) so the scan never blocks the server event loop.
-// State files: xqc-swarm orchestrator thread/agent lists, read defensively.
-// Tests: HARBOR_LIVE_PROCJSON=<file> feeds fixture process JSON instead of the
-// CIM query; HARBOR_LIVE_STATE_DIR=<dir> redirects the two state files. The old
+
+
+
+
+
+
+
+
 
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
@@ -36,10 +36,10 @@ const PS_QUERY = [
   '| ConvertTo-Json -Compress',
 ].join(' ');
 
-// Explicit helper/system signatures. These are long-lived app plumbing, not
-// conversations: WMI shells, Electron children, Freebuff desktop/orchestrator/
-// MCP bridge, Codex sandbox/code-mode hosts, OpenCode pty daemons, and DeepAI's
-// app shell / dsh server. Keep this list narrow so real CLIs still get through.
+
+
+
+
 const WMI_HELPER = /(^|\\)(powershell|pwsh|wmic|cim)(\.exe)?$/i;
 const WMI_QUERY = /Get-CimInstance|ConvertTo-Json|Win32_Process|ConvertFrom-Json/i;
 const ELECTRON_HELPER = /--(?:type|utility-sub-type)=/i;
@@ -52,7 +52,7 @@ const DEEPAI_AGENT = /pi-coding-agent|--(?:thread|conversation|prompt|task|messa
 const LIVE_STATES = new Set(['running', 'starting', 'configured']);
 const TERMINAL_STATES = new Set(['done', 'completed', 'exit', 'exited', 'cancelled', 'canceled', 'failed', 'error', 'stopped', 'closed']);
 
-/** Detect live local agents. Resolves to { agents, notes, errors }; never throws. */
+
 export async function collectLiveAgents() {
   const out = { agents: [], notes: [], errors: [] };
   try { await scanProcesses(out); } catch (err) { out.errors.push(`process scan failed: ${msg(err)}`); }
@@ -62,7 +62,7 @@ export async function collectLiveAgents() {
   return out;
 }
 
-// --- process scan -----------------------------------------------------------
+
 
 function runPowershellQuery() {
   return new Promise((resolve) => {
@@ -94,8 +94,8 @@ async function scanProcesses(out) {
     }
     const res = await runPowershellQuery();
     if (res.error) {
-      // A non-zero exit still carries usable stdout; other errors (timeout,
-      // spawn failure) have no output to parse.
+
+
       if (typeof res.error.code === 'number') {
         const stderr = String(res.stderr || '').trim().slice(0, 200);
         out.errors.push(`powershell exited ${res.error.code}${stderr ? `: ${stderr}` : ''}`);
@@ -133,16 +133,16 @@ function parseProcessJson(stdout, out) {
     return [];
   }
   if (Array.isArray(data)) return data.filter(isObject);
-  if (isObject(data)) return [data]; // ConvertTo-Json emits one bare object for a single hit
+  if (isObject(data)) return [data];
   out.notes.push('powershell output had an unexpected shape');
   return [];
 }
 
-/**
- * Classify one Win32_Process row without side effects.
- * Returns { kind: 'agent', provider, agent } | { kind: 'helper', reason } |
- * { kind: 'ignore', reason }. Exported for fixture tests in check/smoke.
- */
+
+
+
+
+
 export function classifyProcessRow(row) {
   if (!isObject(row)) return { kind: 'ignore', reason: 'not a process row' };
   const pid = toPid(row.ProcessId);
@@ -153,7 +153,7 @@ export function classifyProcessRow(row) {
   const command = toSlashes(rawCommand);
   const baseName = path.win32.basename(name) || name;
 
-  // The collector, its shell runner and the WMI query are never agents.
+
   const own = ownPid();
   if (pid === process.pid || pid === own || ppid === own) {
     return { kind: 'helper', reason: 'collector/query process' };
@@ -167,8 +167,8 @@ export function classifyProcessRow(row) {
     return { kind: 'ignore', reason: `no ${provider} agent runtime evidence` };
   }
 
-  // A dsh server/shell runner is shared infrastructure unless the command
-  // carries explicit agent/thread/prompt evidence (for example pi-coding-agent).
+
+
   if (provider === 'deepai' && DEEPAI_SHARED.test(command) && !DEEPAI_AGENT.test(command)) {
     return { kind: 'helper', reason: 'DeepAI shared host' };
   }
@@ -188,7 +188,7 @@ export function classifyProcessRow(row) {
   return { kind: 'agent', provider, agent };
 }
 
-/** Return a reason to exclude a known helper/system process, or an empty string. */
+
 export function processHelperReason({ name = '', baseName = path.win32.basename(name) || name, rawCommand = '', command = toSlashes(rawCommand) } = {}) {
   if (WMI_HELPER.test(name) || WMI_QUERY.test(rawCommand)) return 'WMI/shell query';
   if (ELECTRON_HELPER.test(rawCommand)) return 'Electron child process';
@@ -198,13 +198,13 @@ export function processHelperReason({ name = '', baseName = path.win32.basename(
   if (/^freebuff\.exe$/i.test(baseName)
     && !/[\\/]\.config[\\/]manicode[\\/]freebuff\.exe\b/i.test(command)
     && !/--(?:task|prompt|message)\b/i.test(rawCommand)) return 'Freebuff desktop app';
-  // The DeepAI desktop shell and its dsh server host threads; actual thread
-  // sessions are represented by the local thread state file.
+
+
   if (DEEPAI_SHELL.test(baseName) && !DEEPAI_AGENT.test(command)) return 'DeepAI desktop/shared host';
   return '';
 }
 
-// Ordered: harness-specific paths win before loose word matches.
+
 export function detectProvider(name, command) {
   const c = toSlashes(`${name} ${command || ''}`).toLowerCase();
   if (c.includes('@deepseek-ai/')) return 'deepai';
@@ -218,7 +218,7 @@ export function detectProvider(name, command) {
   return null;
 }
 
-/** Require a provider runtime/CLI signature after broad provider-name detection. */
+
 export function hasAgentRuntimeEvidence(provider, baseName, rawCommand) {
   const name = String(baseName || '');
   const command = toSlashes(String(rawCommand || '')).toLowerCase();
@@ -256,7 +256,7 @@ function taskFor(rawCommand, provider) {
   return `${label} agent`;
 }
 
-// --- state-file agents ------------------------------------------------------
+
 
 function scanDeepAIThreads(out) {
   const data = readStateJson(deepAIThreadsFile(), 'deepai-threads', out);
@@ -289,7 +289,7 @@ function scanFreebuffAgents(out) {
     if (!LIVE_STATES.has(state)) continue;
     const threadId = pick(a, ['threadId', 'id', 'sessionId', 'conversationId']);
     const pid = toPid(pick(a, ['pid', 'processId']));
-    // A pid entry means "this process is the agent", so it dedupes against the process scan.
+
     const identity = pid !== null ? null : (threadId ?? pick(a, ['title', 'name', 'cwd']));
     if (identity === undefined) { out.notes.push('freebuff agent without identity skipped'); continue; }
     const title = cleanLabel(pick(a, ['title', 'name']), 'Freebuff agent');
@@ -338,7 +338,7 @@ function asArray(data, label, out) {
   return [];
 }
 
-// One row per pid; one row per state-file thread id. Process rows come first.
+
 function dedupe(out) {
   const seenPid = new Set();
   const seenKey = new Set();
@@ -356,25 +356,25 @@ function dedupe(out) {
   out.agents = kept;
 }
 
-// --- redaction / helpers ----------------------------------------------------
+
 
 const SECRET_PATTERN = /(api[_-]?key|token|secret|authorization|bearer|password)[=: ]+\S+/gi;
-// Commands that read credential files or inject inline auth are dropped whole:
-// their values are too easy to mis-detect piecemeal.
+
+
 const CREDENTIAL_REF = /(^|[\s"'/.\\])(\.netrc|_netrc|credentials\.json|\.npmrc|\.pypirc|\.env(\.[\w-]+)?|id_rsa|id_ed25519|auth\.json)([\s"'=]|$)|--?(api[-_]?key|password|authorization)[= ]/i;
 const SECRET_FLAG = /(token|secret|key|passw|auth|bearer|cookie|session)/i;
 
-/** Redact credentials from a command line and cut it to 200 characters. */
+
 export function redactCommand(raw) {
   if (typeof raw !== 'string') return '';
   if (CREDENTIAL_REF.test(raw)) return '[redacted: credentials]';
   let text = raw.replace(/\s+/g, ' ').trim();
-  // Collapse embedded shell script bodies (-c/-Command) so query text never leaks.
+
   text = text.replace(/\s-(?:c|command|encodedcommand)\s+.*$/i, ' <inline-script>');
   const tokens = text.split(' ');
-  // 1) The required SECRET_PATTERN substitution, but overwrite only the final
-  //    value token so `--db password=abc` does not leave `abc` behind
-  //    (`--token [redacted]`).
+
+
+
   const joined = tokens.join(' ');
   const hits = [];
   for (const m of joined.matchAll(SECRET_PATTERN)) hits.push([m.index, m[0]]);
@@ -383,8 +383,8 @@ export function redactCommand(raw) {
     const last = words.pop();
     tokens[tokenOf(tokens, start) + words.length] = last.replace(/\S*$/, '[redacted]');
   }
-  // 2) Keep a secret flag's name visible but never its value:
-  //    `--token abc` -> `--token [redacted]`, `--key=x` -> `--key=[redacted]`.
+
+
   for (let i = 0; i < tokens.length; i += 1) {
     const flag = /^-{1,2}([A-Za-z][\w-]*)$/.exec(tokens[i]);
     if (flag && SECRET_FLAG.test(flag[1]) && i + 1 < tokens.length && !/^-{1,2}/.test(tokens[i + 1])) {
@@ -395,12 +395,12 @@ export function redactCommand(raw) {
     const kv = /^([\w.-]+)[:=](.+)$/.exec(tokens[i]);
     if (kv && SECRET_FLAG.test(kv[1])) tokens[i] = `${kv[1]}=[redacted]`;
   }
-  // 3) Long opaque tokens with no recognizable key name are likely credentials.
+
   const out = tokens.map((t) => t.replace(/[A-Za-z0-9+/=][A-Za-z0-9_\-+/=]{31,}/g, '[redacted]')).join(' ');
   return trim(out, MAX_COMMAND_CHARS);
 }
 
-// Index of the space-separated token containing character offset `offset`.
+
 function tokenOf(tokens, offset) {
   let pos = 0;
   for (let i = 0; i < tokens.length; i += 1) {
@@ -432,7 +432,7 @@ function parseCimDate(value) {
   if (typeof value === 'number' || typeof value === 'bigint') return msToIso(Number(value));
   if (isObject(value) && (typeof value.value === 'string' || typeof value.value === 'number')) return parseCimDate(value.value);
   const text = String(value).trim();
-  const cim = /^\/?Date\((-?\d+)(?:[+-]\d+)?\)\/?$/.exec(text); // \/Date(ms)\/ from ConvertTo-Json
+  const cim = /^\/?Date\((-?\d+)(?:[+-]\d+)?\)\/?$/.exec(text);
   if (cim) return msToIso(Number(cim[1]));
   if (/^\d{10,17}$/.test(text)) return msToIso(Number(text));
   return validIso(text);
@@ -448,7 +448,7 @@ function msToIso(ms) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-// Our own process and its parent (the DSH shell runner hosting the query).
+
 function ownPid() {
   return Number.isInteger(process.ppid) && process.ppid > 0 ? process.ppid : process.pid;
 }

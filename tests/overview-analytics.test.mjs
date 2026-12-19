@@ -52,6 +52,7 @@ const REALISTIC_STATE = {
       id: "codex",
       name: "Codex",
       status: "connected",
+      costUsd: 3.5,
       tokens: { input: 2000, output: 1000, reasoning: 0, cacheRead: 500, cacheWrite: 0, total: 4000 },
       sessions: [{ id: "c1" }, { id: "c2" }],
       models: [{ id: "gpt-6-luna", name: "GPT-6-Luna", tokens: { total: 500 } }],
@@ -151,6 +152,16 @@ class FakeNode {
     };
     this._className = "";
     this._text = "";
+    this._listeners = Object.create(null);
+  }
+
+  addEventListener(type, listener) {
+    if (!this._listeners[type]) this._listeners[type] = [];
+    this._listeners[type].push(listener);
+  }
+
+  click() {
+    (this._listeners.click || []).forEach((listener) => listener({ target: this }));
   }
 
   set className(value) {
@@ -282,6 +293,20 @@ test("buildAnalytics summarizes a realistic state", () => {
   assert.equal(data.freebuff.streakCurrent, 4);
   assert.equal(data.freebuff.streakLongest, 12);
   assert.equal(data.freebuff.peakDay.date, "2026-01-20");
+
+  assert.equal(data.spending.spentUsd, 3.5);
+  assert.equal(data.spending.savedUsd, 89.5);
+  assert.equal(data.spending.spentKnown, true);
+  assert.equal(data.spending.savedKnown, true);
+  assert.equal(data.spending.freebuffIncluded, true);
+  assert.equal(data.spending.freebuffSavedUsd, 89.5);
+  assert.equal(data.spending.freebuffSpentUsd, 0);
+  assert.deepEqual(data.spending.providers.map((provider) => [provider.id, provider.spentUsd, provider.savedUsd]), [
+    ["deepai", null, null],
+    ["codex", 3.5, null],
+    ["freebuff", 0, 89.5],
+    ["claude", null, null]
+  ]);
 
   assert.equal(data.tokenDays.length, 6);
   assert.deepEqual(data.tokenDays.map((day) => day.date), [
@@ -490,6 +515,9 @@ test("render appends accessible cards without HTML injection", () => {
   for (const name of [
     "ov-grid", "ov-card", "ov-card-head", "ov-card-title", "ov-card-note",
     "ov-kpi-grid", "ov-kpi", "ov-kpi-value", "ov-kpi-label", "ov-kpi-meta",
+    "ov-spend", "ov-spend-main", "ov-spend-toggle", "ov-spend-choice", "ov-spend-value",
+    "ov-spend-label", "ov-spend-meta", "ov-spend-breakdown", "ov-spend-row", "ov-spend-row-name",
+    "ov-spend-row-meta", "ov-spend-row-value",
     "ov-spark", "ov-bar-list", "ov-bar-row", "ov-bar-label", "ov-bar-track",
     "ov-bar-fill", "ov-bar-value", "ov-status-list", "ov-pill",
     "ov-token-day-list", "ov-token-day", "ov-token-day-summary", "ov-token-day-date",
@@ -508,6 +536,9 @@ test("render appends accessible cards without HTML injection", () => {
   assert.match(section.textContent, /1\.5K/);
   assert.match(section.textContent, /52\.6%/);
   assert.match(section.textContent, /Theos balance/);
+  assert.match(section.textContent, /Model spend/);
+  assert.match(section.textContent, /\$3\.50/);
+  assert.match(section.textContent, /Freebuff included/);
   assert.match(section.textContent, /Current streak/);
   assert.match(section.textContent, /Tokens by day/);
   assert.match(section.textContent, /11\/02\/26/);
@@ -515,6 +546,70 @@ test("render appends accessible cards without HTML injection", () => {
   assert.match(section.textContent, /Input\s*300/);
   assert.match(section.textContent, /<img src=x onerror=alert\(1\)>/);
   assert.doesNotMatch(section.textContent, /\[object Object\]/);
+});
+
+test("model spend switches between spent and saved with Freebuff included", () => {
+  const document = new FakeDocument();
+  const container = document.createElement("div");
+  let notified = null;
+  const section = analytics.render(container, REALISTIC_STATE, {
+    spendView: "spent",
+    onSpendViewChange(value) { notified = value; }
+  });
+  let spentChoice = null;
+  let savedChoice = null;
+  let valueNode = null;
+  walk(section, (node) => {
+    if (node.getAttribute("data-spend-view") === "spent") spentChoice = node;
+    if (node.getAttribute("data-spend-view") === "saved") savedChoice = node;
+    if (classTokens(node).includes("ov-spend-value")) valueNode = node;
+  });
+  assert.ok(spentChoice && savedChoice && valueNode);
+  assert.equal(valueNode.textContent, "$3.50");
+  assert.equal(spentChoice.getAttribute("aria-pressed"), "true");
+  assert.equal(savedChoice.getAttribute("aria-pressed"), "false");
+  assert.match(section.textContent, /Freebuff included/);
+  assert.match(section.textContent, /saved \$89\.50/);
+
+  savedChoice.click();
+  assert.equal(notified, "saved");
+  assert.equal(valueNode.textContent, "$89.50");
+  assert.equal(savedChoice.getAttribute("aria-pressed"), "true");
+  assert.equal(spentChoice.getAttribute("aria-pressed"), "false");
+  assert.match(section.textContent, /Freebuff account saved/);
+  assert.match(section.textContent, /Saved/);
+
+  spentChoice.click();
+  assert.equal(notified, "spent");
+  assert.equal(valueNode.textContent, "$3.50");
+});
+
+test("model spend falls back to ccusage, model level costs, and handles missing Freebuff data", () => {
+  const data = analytics.buildAnalytics({
+    providers: [
+      { id: "codex", name: "Codex", costUsd: null, ccusage: { totalCost: 1.25 }, models: [] },
+      { id: "custom", name: "Custom", models: [{ id: "a", costUsd: 0.4 }, { id: "b", costUsd: 0.6 }] },
+      { id: "freebuff", name: "Freebuff", accountUsage: { lifetime: "bad" } }
+    ]
+  });
+  assert.equal(data.spending.spentUsd, 2.25);
+  assert.equal(data.spending.savedKnown, false);
+  assert.equal(data.spending.freebuffIncluded, true);
+  assert.equal(data.spending.freebuffSpentUsd, 0);
+  assert.equal(data.spending.freebuffSavedUsd, 0);
+  assert.equal(data.spending.providers.find((provider) => provider.id === "codex").spentUsd, 1.25);
+});
+
+test("model spend keeps tiny nonzero costs visible", () => {
+  const document = new FakeDocument();
+  const section = analytics.render(document.createElement("div"), {
+    providers: [
+      { id: "tiny", name: "Tiny", costUsd: 0.0012, models: [] },
+      { id: "freebuff", name: "Freebuff", accountUsage: { lifetime: { costUsd: 1 } } }
+    ]
+  });
+  assert.match(section.textContent, /\$0\.0012/);
+  assert.match(section.textContent, /Freebuff included/);
 });
 
 test("render exactNumbers option shows full comma-separated token counts", () => {
@@ -562,6 +657,9 @@ test("stylesheet defines the requested classes and responsive grid", () => {
   for (const name of [
     "ov-grid", "ov-card", "ov-card-head", "ov-card-title", "ov-card-note",
     "ov-kpi-grid", "ov-kpi", "ov-kpi-value", "ov-kpi-label", "ov-kpi-meta",
+    "ov-spend", "ov-spend-main", "ov-spend-toggle", "ov-spend-choice", "ov-spend-value",
+    "ov-spend-label", "ov-spend-meta", "ov-spend-breakdown", "ov-spend-row", "ov-spend-row-name",
+    "ov-spend-row-meta", "ov-spend-row-value",
     "ov-spark", "ov-bar-list", "ov-bar-row", "ov-bar-label", "ov-bar-track",
     "ov-bar-fill", "ov-bar-value", "ov-status-list", "ov-pill", "ov-empty",
     "ov-token-day-list", "ov-token-day", "ov-token-day-summary", "ov-token-day-date",

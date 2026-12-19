@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectInstalledProviders } from './detect.mjs';
+import { USAGE_SOURCES } from './usage-sources.mjs';
 import {
   appDataPath,
   envPath,
@@ -32,14 +33,23 @@ const FREEBUFF_PACKAGE_PATH = envPath(
   appDataPath('npm', 'node_modules', 'freebuff-mcp', 'package.json'),
 );
 
-const PROVIDERS = [
+const BASE_PROVIDERS = [
   { id: 'claude', name: 'Claude', mode: 'apiKey' },
   { id: 'codex', name: 'Codex', mode: 'apiKey' },
   { id: 'opencode', name: 'OpenCode', mode: 'local' },
   { id: 'deepai', name: 'DeepAI', mode: 'local' },
   { id: 'freebuff', name: 'Freebuff', mode: 'local' },
-  { id: 'copilot', name: 'Copilot', mode: 'local' },
 ];
+const CUSTOM_PROTOCOLS = ['openai', 'anthropic'];
+
+
+const PROVIDERS = (() => {
+  const map = new Map(BASE_PROVIDERS.map((provider) => [provider.id, provider]));
+  for (const source of USAGE_SOURCES) {
+    if (!map.has(source.id)) map.set(source.id, { id: source.id, name: source.name, mode: 'local' });
+  }
+  return Array.from(map.values());
+})();
 const PROVIDER_MAP = new Map(PROVIDERS.map((provider) => [provider.id, provider]));
 
 let cachedConfig = null;
@@ -143,11 +153,12 @@ function normalizeConfig(value) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
       const id = typeof raw.id === 'string' ? raw.id : '';
       const name = typeof raw.name === 'string' ? cleanText(raw.name, 60) : '';
-      const mode = raw.mode;
+      const mode = raw.mode === undefined ? 'apiKey' : raw.mode;
       if (!/^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || ids.has(id)
         || !name || !['apiKey', 'local'].includes(mode)) continue;
       ids.add(id);
-      const provider = { id, name, mode };
+      const protocol = raw.protocol === 'anthropic' ? 'anthropic' : 'openai';
+      const provider = { id, name, mode, protocol };
       const baseUrl = normalizeStoredBaseUrl(raw.baseUrl);
       if (baseUrl) provider.baseUrl = baseUrl;
       if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) provider.apiKey = raw.apiKey.trim();
@@ -220,7 +231,7 @@ async function readFreebuffVersion() {
       return cleanText(parsed.version, 40);
     }
   } catch {
-    // Fall through to the npm package metadata.
+
   }
 
   try {
@@ -229,7 +240,7 @@ async function readFreebuffVersion() {
       return cleanText(parsed.version, 40);
     }
   } catch {
-    // Version metadata is optional.
+
   }
 
   return null;
@@ -269,12 +280,13 @@ async function readDeepAiRuntime() {
   }
 }
 
-async function buildSafeConnection(provider, config) {
+async function buildSafeConnection(provider, config, detection) {
   const entry = config.connections[provider.id] || {};
   const builtin = PROVIDER_MAP.has(provider.id);
   const apiKey = builtin ? entry.apiKey : provider.apiKey;
   const savedBaseUrl = builtin ? entry.baseUrl : provider.baseUrl;
-  const maskedKey = provider.mode === 'apiKey' ? maskKey(apiKey) : null;
+  const maskedKey = apiKey ? maskKey(apiKey) : null;
+  const programs = detection || detectInstalledProviders().programs;
   let baseUrl = savedBaseUrl || null;
   let configured = false;
   let status = 'not_configured';
@@ -285,6 +297,7 @@ async function buildSafeConnection(provider, config) {
       id: provider.id,
       name: provider.name,
       mode: provider.mode,
+      ...(builtin ? {} : { protocol: provider.protocol === 'anthropic' ? 'anthropic' : 'openai' }),
       builtin,
       configured: Boolean(entry.apiKey) || Boolean(entry.baseUrl),
       baseUrl,
@@ -295,11 +308,12 @@ async function buildSafeConnection(provider, config) {
   }
 
   if (!builtin) {
-    configured = provider.mode === 'apiKey' ? Boolean(apiKey) : Boolean(baseUrl);
-    status = configured ? (provider.mode === 'local' ? 'local' : 'connected') : 'not_configured';
-    message = configured ? '' : provider.mode === 'apiKey' ? 'Key not set' : 'Base URL not set';
+
+    configured = true;
+    status = apiKey ? 'connected' : 'local';
+    message = apiKey ? '' : 'No API key needed';
   } else if (provider.id === 'claude') {
-    const claudeData = detectInstalledProviders().programs.claude.detected;
+    const claudeData = Boolean(programs.claude && programs.claude.detected);
     configured = Boolean(entry.apiKey);
     if (configured) { status = 'connected'; message = 'API key saved'; }
     else if (claudeData) { configured = true; status = 'local'; message = 'Local Claude usage data found'; }
@@ -308,11 +322,6 @@ async function buildSafeConnection(provider, config) {
     configured = Boolean(entry.apiKey);
     status = configured ? 'connected' : 'not_configured';
     message = configured ? 'API key saved' : 'API key not configured';
-  } else if (provider.id === 'copilot') {
-    const copilotData = detectInstalledProviders().programs.copilot.detected;
-    configured = copilotData;
-    status = copilotData ? 'local' : 'not_configured';
-    message = copilotData ? 'Local Copilot session data found' : 'No local Copilot data found';
   } else if (provider.id === 'opencode') {
     const localData = await fileExists(OPENCODE_DB_PATH);
     const ready = localData || Boolean(entry.apiKey);
@@ -363,12 +372,19 @@ async function buildSafeConnection(provider, config) {
       status = 'not_configured';
       message = 'Freebuff local install not found';
     }
+  } else {
+
+    const localData = Boolean(programs[provider.id] && programs[provider.id].detected);
+    configured = localData;
+    status = localData ? 'local' : 'not_configured';
+    message = localData ? `Local ${provider.name} usage data found` : `No local ${provider.name} data found`;
   }
 
   return {
     id: provider.id,
     name: provider.name,
     mode: provider.mode,
+    ...(builtin ? {} : { protocol: provider.protocol === 'anthropic' ? 'anthropic' : 'openai' }),
     builtin,
     configured,
     baseUrl,
@@ -391,7 +407,7 @@ export async function getConnections() {
       && providerAvailable(provider, config, detection)),
     ...config.customProviders,
   ];
-  return Promise.all(providers.map((provider) => buildSafeConnection(provider, config)));
+  return Promise.all(providers.map((provider) => buildSafeConnection(provider, config, detection)));
 }
 
 export async function getKnownProviders() {
@@ -401,7 +417,7 @@ export async function getKnownProviders() {
     ...PROVIDERS.filter((provider) => providerAvailable(provider, config, detection) || config.hidden.includes(provider.id))
       .map((provider) => ({ ...provider, builtin: true, active: !config.hidden.includes(provider.id) })),
     ...config.customProviders.map(({ id, name, mode }) => ({ id, name, mode, builtin: false, active: true })),
-  ].map(({ id, name, mode, builtin, active }) => ({ id, name, mode, builtin, active }));
+  ];
 }
 
 export async function saveConnection(input) {
@@ -439,8 +455,12 @@ export async function saveConnection(input) {
         if (Object.keys(entry).length) next.connections[provider.id] = entry;
         else delete next.connections[provider.id];
       } else {
+        if (Object.prototype.hasOwnProperty.call(input, 'protocol')) {
+          if (!CUSTOM_PROTOCOLS.includes(input.protocol)) throw new Error('SDK must be openai or anthropic');
+          entry.protocol = input.protocol;
+        }
         const index = next.customProviders.findIndex((item) => item.id === custom.id);
-        next.customProviders[index] = { ...entry, mode };
+        next.customProviders[index] = { ...entry, mode, protocol: entry.protocol === 'anthropic' ? 'anthropic' : 'openai' };
       }
       await writeConfig(next);
       cachedConfig = next;
@@ -451,7 +471,10 @@ export async function saveConnection(input) {
     if (!rawName || rawName.length > 60) throw new Error('Name must be 1 to 60 characters');
     const name = cleanText(rawName, 60);
     if (!name) throw new Error('Name must be 1 to 60 characters');
-    if (!['apiKey', 'local'].includes(input.mode)) throw new Error('Mode must be apiKey or local');
+    const mode = input.mode === undefined ? 'apiKey' : input.mode;
+    if (!['apiKey', 'local'].includes(mode)) throw new Error('Mode must be apiKey or local');
+    const protocol = input.protocol === undefined ? 'openai' : input.protocol;
+    if (!CUSTOM_PROTOCOLS.includes(protocol)) throw new Error('SDK must be openai or anthropic');
     const explicitId = typeof input.id === 'string';
     const baseId = explicitId
       ? input.id
@@ -463,7 +486,7 @@ export async function saveConnection(input) {
       let suffix = 2;
       while (isKnownProvider(config, id)) id = `${baseId}-${suffix++}`;
     }
-    const custom = { id, name, mode: input.mode };
+    const custom = { id, name, mode, protocol };
     if (input.baseUrl !== undefined && input.baseUrl !== null && input.baseUrl !== '') custom.baseUrl = normalizeBaseUrl(input.baseUrl);
     if (input.apiKey !== undefined && input.apiKey !== null) {
       if (typeof input.apiKey !== 'string') throw new Error('API key must be a string');
@@ -580,6 +603,13 @@ export async function testConnection(providerId) {
     if (!custom.baseUrl) {
       return { ok: false, status: 'not_configured', message: 'Base URL is required to test this provider', latencyMs: 0 };
     }
+    const protocol = custom.protocol === 'anthropic' ? 'anthropic' : 'openai';
+    if (protocol === 'anthropic') {
+      const base = custom.baseUrl.replace(/\/v1$/i, '');
+      const headers = { 'anthropic-version': '2023-06-01' };
+      if (custom.apiKey) headers['x-api-key'] = custom.apiKey;
+      return fetchModelList(`${base}/v1/models`, headers, `${custom.name} API`);
+    }
     const headers = custom.apiKey ? { Authorization: `Bearer ${custom.apiKey}` } : {};
     return fetchModelList(`${custom.baseUrl}/models`, headers, `${custom.name} API`);
   }
@@ -616,19 +646,9 @@ export async function testConnection(providerId) {
     }, 'Codex API');
   }
 
-  if (providerId === 'copilot') {
-    const copilotData = detectInstalledProviders().programs.copilot.detected;
-    return {
-      ok: copilotData,
-      status: copilotData ? 'local' : 'not_configured',
-      message: copilotData ? 'Local Copilot session data found' : 'Copilot is not configured',
-      latencyMs: Math.max(0, Date.now() - startedAt),
-    };
-  }
-
   if (providerId === 'opencode') {
-    // OpenCode runs locally without an API key. A key is optional and only
-    // needed for OpenCode GO (optionally with a compatible base URL).
+
+
     if (entry.apiKey && entry.baseUrl) {
       return fetchModelList(`${entry.baseUrl}/v1/models`, {
         Authorization: `Bearer ${entry.apiKey}`,
@@ -752,10 +772,13 @@ export async function testConnection(providerId) {
     };
   }
 
+
+  const localData = Boolean(detectInstalledProviders().programs[providerId] && detectInstalledProviders().programs[providerId].detected);
+  const label = provider ? provider.name : providerId;
   return {
-    ok: false,
-    status: 'error',
-    message: 'Provider test is not implemented',
-    latencyMs: 0,
+    ok: localData,
+    status: localData ? 'local' : 'not_configured',
+    message: localData ? `Local ${label} usage data found` : `${label} is not configured`,
+    latencyMs: Math.max(0, Date.now() - startedAt),
   };
 }

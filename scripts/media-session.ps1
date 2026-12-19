@@ -1,12 +1,12 @@
-# Query and control the Windows system media session (SMTC).
-# Browser tabs (YouTube Music in Helium/Chrome/Edge) and desktop players
-# publish their now-playing data and transport controls here.
-# ASCII only so Windows PowerShell 5.1 reads it correctly.
-#
-# One-shot:
-#   powershell -File scripts/media-session.ps1 -Action status
-# Persistent bridge (Node sends one command per line, reads one JSON line):
-#   powershell -File scripts/media-session.ps1 -Serve -ParentPid <pid>
+
+
+
+
+
+
+
+
+
 
 param(
   [ValidateSet('status', 'playpause', 'play', 'pause', 'next', 'previous', 'stop', 'art')]

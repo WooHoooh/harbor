@@ -189,8 +189,8 @@ function readLogStats(file) {
       stats.model = data.model;
     }
 
-    // "Start agent ..." log lines record the prompt/context size for every main-agent step.
-    // They have no output or cache split, so they are tracked separately as estimated input.
+
+
     if (/^Start agent\b/i.test(msg)) {
       const contextTokens = number(data.contextTokenCount);
       if (contextTokens > 0) {
@@ -230,11 +230,11 @@ function readLogStats(file) {
 
     if (!rawInput && !cached && !cacheWrite && !rawOutput && !rawReasoning) continue;
 
-    // Match ccusage semantics used by the other collectors: input is the
-    // uncached prompt remainder; total includes cache reads and writes.
+
+
     const input = rawInput >= cached + cacheWrite ? rawInput - cached - cacheWrite : rawInput;
-    // AI SDK/provider output_tokens already includes reasoning; split it out so
-    // output + reasoning stays additive instead of double counting.
+
+
     const reasoning = rawOutput > 0 ? Math.min(rawReasoning, rawOutput) : rawReasoning;
     const output = rawOutput > 0 ? rawOutput - reasoning : 0;
 
@@ -254,8 +254,8 @@ function readLogStats(file) {
     stats.events += 1;
     if (isSummary) {
       stats.summaryEvents += 1;
-      // summary_tokens is summary text length, not an extra usage line; keep
-      // it separate and never add it to output tokens.
+
+
       stats.summaryTextTokens += summaryTextTokens;
     } else {
       stats.otherEvents += 1;
@@ -287,7 +287,7 @@ function readChatMessagesInfo(file) {
       }
     }
   } catch {
-    // Keep zero credits for unreadable or partial message files.
+
   }
   return { credits, messageCount };
 }
@@ -301,7 +301,7 @@ function chatDirInfo(dir) {
       latestMtime = Math.max(latestMtime, stat.mtimeMs);
       if (name !== 'log.jsonl') hasSessionFiles = true;
     } catch {
-      // Missing companion files are expected for older or log-only chats.
+
     }
   }
   return { hasSessionFiles, latestMtime };
@@ -323,11 +323,11 @@ function listChatDirs(project) {
         .slice(0, MAX_CHATS);
       for (const entry of entries) add(entry.name, path.join(nested, entry.name));
     } catch {
-      // Caller reports listing errors through the main scan try/catch.
+
     }
   }
 
-  // Legacy root layout: projects/chats/<chatId> stores chats directly.
+
   try {
     const entries = fs.readdirSync(projectDir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && CHAT_ID_RE.test(entry.name))
@@ -335,7 +335,7 @@ function listChatDirs(project) {
       .slice(0, MAX_CHATS);
     for (const entry of entries) add(entry.name, path.join(projectDir, entry.name));
   } catch {
-    // Project directory unreadable; handled by caller.
+
   }
 
   return [...found.values()];
@@ -413,7 +413,7 @@ function readSession(dir, project, chatId, hasSessionFiles) {
     try {
       timestamps.push(fs.statSync(path.join(dir, name)).mtimeMs);
     } catch {
-      // Missing companion files are expected for older chats.
+
     }
   }
 
@@ -487,9 +487,9 @@ function matchAgents(pending, agents) {
     }
   }
 
-  // Live CLI bridge entries can point at a log-only thread folder (created a
-  // few seconds before the real chat folder). Pair leftover agents with the
-  // nearest later state-bearing chat in the same project.
+
+
+
   const slots = pending
     .filter((session) => !direct.has(session.chatId) && session.startMs !== null)
     .map((session) => ({ session, assigned: null }));
@@ -575,8 +575,8 @@ function resolveBunPath() {
 function safeAccountError(value) {
   const raw = typeof value === 'string' ? value.replace(/[\r\n]+/g, ' ').trim() : '';
   if (!raw) return 'unknown error';
-  // The Bun helper only emits short reasons, but keep this defensive so no
-  // header/body fragment can ever reach notes or the API response.
+
+
   return raw
     .replace(/bearer\s+\S+/gi, 'bearer')
     .replace(/authorization\s*[:=]\s*\S+/gi, 'authorization')
@@ -601,7 +601,7 @@ function runAccountScript(bin, script) {
       try {
         if (child && !child.killed) child.kill();
       } catch {
-        // The process may already have exited.
+
       }
     };
 
@@ -737,10 +737,10 @@ function sanitizeAccountUsage(raw) {
   };
 }
 
-// The live Freebuff account summary covers Desktop, CLI and web usage. Use it
-// for the provider totals and daily chart so those surfaces are combined in
-// Total tokens instead of counted only as local CLI estimates. Local session
-// rows and the local usage breakdown stay available for reference.
+
+
+
+
 export function combineAccountUsage(result, usage) {
   if (!result || typeof result !== 'object' || !usage || typeof usage !== 'object') return false;
   const lifetime = usage.lifetime && typeof usage.lifetime === 'object' ? usage.lifetime : {};
@@ -826,7 +826,7 @@ async function loadAccountUsage() {
 }
 
 function formatExactNumber(value) {
-  // Notes are plain text; keep token counts exact with thousands separators.
+
   return Math.round(number(value)).toLocaleString('en-US');
 }
 

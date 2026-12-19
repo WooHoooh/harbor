@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-// Reads the local Freebuff CLI sign-in and fetches the Freebuff account usage
-// summary. Prints exactly one sanitized JSON line. The token is never printed,
-// logged or written anywhere.
+
+
+
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -111,9 +111,9 @@ function sanitizeLifetimeDays(days) {
 
 function sanitizeLifetime(lifetime, allTimeActiveDays) {
   const source = lifetime && typeof lifetime === 'object' ? lifetime : {};
-  // The live API returns lifetime.days as an array of daily buckets. The
-  // contract keeps the active-day count in lifetime.days (a number) and exposes
-  // the daily token buckets separately in lifetime.daily for the usage chart.
+
+
+
   let days = 0;
   if (typeof source.days === 'number') days = num(source.days);
   else if (Array.isArray(source.days)) days = source.days.length;

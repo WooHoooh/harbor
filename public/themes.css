@@ -1,6 +1,6 @@
-/* Harbor theme palettes and Settings theme picker.
-   Loaded after the base styles so html[data-theme] keeps the dark/light
-   compatibility hooks while html[data-theme-name] selects one of 20 palettes. */
+
+
+
 
 [data-theme-name="midnight"] {
   color-scheme: dark;
@@ -342,8 +342,8 @@
   --rd-scrim: rgba(14, 32, 20, .32); --rd-drawer-shadow: -32px 0 64px -44px rgba(16, 36, 24, .28);
 }
 
-/* Colored white themes keep chat surfaces tinted, not flat white. Paper keeps its
-   existing white/fafafa chat surface from redesign.css. */
+
+
 [data-theme-name="snow"] .view[data-view="chat"],
 [data-theme-name="linen"] .view[data-view="chat"],
 [data-theme-name="sky"] .view[data-view="chat"],
@@ -357,7 +357,7 @@
   --rd-chat-soft: var(--rd-drill);
 }
 
-/* Theme picker in Settings */
+
 .themes-section { gap: 0; }
 .themes-section .drawer-section-head { padding-bottom: 14px; }
 .theme-groups { display: flex; flex-direction: column; gap: 18px; }
@@ -476,7 +476,7 @@
 }
 .theme-more-btn[aria-expanded="true"] .theme-more-chevron { transform: translateY(1px) rotate(-135deg); }
 
-/* Audio background controls: the switcher subsection renders while capture is active. */
+
 .theme-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .theme-audio-trigger {
   display: inline-flex;

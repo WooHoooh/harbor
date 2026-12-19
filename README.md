@@ -6,7 +6,9 @@ and limits on one page. It uses Node built-ins only: no dependencies, build step
 or package manifest.
 
 The server binds to loopback by default; LAN access is opt-in. Harbor makes no
-outbound request except Test connection and the Freebuff usage lookup.
+outbound request except Test connection, the update check/install (which also
+installs the Freebuff MCP bridge with npm when it is missing), and the Freebuff
+usage lookup.
 
 The app is locked until you enter the PIN. Before login it shows only the lock
 screen, and every `/api` route except the auth endpoints returns `401`.
@@ -251,25 +253,39 @@ OpenCode is not offered in `+ Agents`.
 
 The page background is a Vanta.js dots field. Vanta and its renderer are
 vendored under `public/vendor/` and loaded from disk; there is no CDN request.
-The theme switch is in Settings. The audio equalizer (48 audio-reactive bars)
-uses the active theme's accent colour. Audio listening starts from Settings >
-Themes > Audio. Auto equalizer is on by default: when Harbor detects sound, it
-switches from the dots background to the equalizer bars, then back to dots
-after sound stops. Turn Auto equalizer off in the Audio menu or the audio
-background controls to keep dots until you choose Equalizer. Picking Dots
-while sound plays also turns Auto equalizer off. With Tab or screen audio, the
-browser shows its own sharing bar while Harbor listens; a web page cannot hide
-that bar. Use Stop sharing in the bar or Stop listening in Harbor to end
-capture. When an audio background is active, both the dots and the audio
-equalizer stay behind the app shell: text, cards and controls always paint
-above them.
+The theme switch is in Settings. The audio equalizer (48 bars) uses the active
+theme's accent colour. Auto equalizer is on by default. It follows the
+now-playing media session automatically: when a track plays in Helium, Spotify
+or another app that publishes to the Windows media session, Harbor switches
+from the dots background to animated equalizer bars, then back to dots when
+playback pauses or stops. No tab sharing is needed for that. The media session
+reports playback state, not audio samples. For bars driven by the live audio
+level, start listening from Settings > Themes > Audio and pick Tab or screen
+audio or Microphone. With Tab or screen audio, the browser shows its own
+sharing bar while Harbor listens; a web page cannot hide that bar. Use Stop
+sharing in the bar or Stop listening in Harbor to end capture. Turn Auto
+equalizer off in the Audio menu or the audio background controls to keep dots
+until you choose Equalizer. Picking Dots while sound plays also turns Auto
+equalizer off. The audio button in the top bar, and the same button inside
+Chat, switches between the audio background and plain dots at any time. When
+an audio background is active, both the dots and the audio equalizer stay
+behind the app shell: text, cards and controls always paint above them.
 
 Dashboard, Agents, Usage, Models, Limits, and Settings use the full width of
 the main area, so cards and grids stretch on wide screens. Chat messages,
 page intros, and help text keep a readable measure.
 
-The chat page uses a solid reading surface so messages stay clear over the
-dots and audio background. Replies render Markdown: headings, bold, italic,
+The Dashboard has a Model spend card with a Spent/Saved switch. Spent sums the
+model cost reported by local providers. Saved shows the Freebuff account saved
+value against API prices. Freebuff is included in both views: it adds $0 spent
+and its saved amount is listed in the Saved view and noted in the Spent view.
+The provider rows show each provider's contribution. The choice is saved in
+this browser.
+
+The chat page uses an opaque reading surface in plain style; when the audio
+background is active, the Chat surface turns translucent so the bars and dots
+show through behind a dimmed layer while text stays readable. Replies render
+Markdown: headings, bold, italic,
 strikethrough, links, bullet and numbered lists, task lists, tables, quotes,
 inline code, and fenced code blocks with a Copy button. Rename a chat from its
 title pencil, the context menu, or `POST /api/chat/title`. Right-click the chat
@@ -337,13 +353,21 @@ variable to point at another location.
   thread state files. DeepAI and Freebuff chat status follows real turn
   evidence and fresh launch activity; stale local launch registry entries no
   longer keep finished chats marked working.
-- Model catalog: full DeepAI and Freebuff lists, plus Codex, OpenCode and
-  Copilot. DeepAI models and Theos costs load from the local DeepAI Code
+- Usage detection: Harbor ports the path detection from the ccusage adapters
+  and tokscale (see `usage-sources.mjs`) and checks about 20 coding sources
+  read-only (opencode, deepai, freebuff, codex, claude, copilot, amp,
+  antigravity, cline, codebuff, droid, dsh, gemini, goose, grok, hermes, kilo,
+  kimi, openclaw, pi, qwen, zcode). No provider is hardcoded: a provider shows
+  up only when its local files exist. ccusage then reads token usage for the
+  detected sources.
+- Model catalog: full DeepAI and Freebuff lists, plus models from detected
+  sources. DeepAI models and Theos costs load from the local DeepAI Code
   catalog when it exists; Codex names and efforts refresh from the local cache.
-  Models are grouped into provider and family branches in the Models view. All
-  branches start collapsed. Search filters model rows without opening branches;
-  Expand all and Collapse all apply to every branch, and open state persists
-  through auto refresh.
+  In Chat, the model picker groups models under a provider heading with a
+  divider for each provider. Models are grouped into provider and family
+  branches in the Models view, all starting collapsed. Search filters model
+  rows without opening branches; Expand all and Collapse all apply to every
+  branch, and open state persists through auto refresh.
 
 Reads are read-only. If a source is missing, its panel shows an empty or zero
 state instead of inventing activity.
@@ -351,11 +375,17 @@ state instead of inventing activity.
 ## Connections and settings
 
 Open Settings from the sidebar or the top bar. The same drawer has the theme
-switch.
+switch, an Updates button to install a newer Harbor release while keeping
+data and settings, and a Connections rail. Pick a provider in the rail or pick
+Add provider to choose an inactive built-in or add a custom one.
 
 - Claude and Codex: save an API key and an optional base URL.
 - OpenCode: save an API key and base URL, or rely on the local database.
+- Other detected sources: read from their local files; there is no key field.
 - DeepAI and Freebuff: detected from their local runtime; there is no key field.
+- Custom providers: choose the OpenAI SDK or the Anthropic SDK, give a name,
+  an optional base URL, and an optional API key. A custom provider never needs
+  a key.
 
 Connections are stored in `data/connections.json` with owner-only permissions.
 Set `HARBOR_DATA_DIR` to use another data directory. Version 1 stores load as
@@ -363,13 +393,23 @@ before; changes write version 2 with hidden built-ins and custom providers. API
 responses return a masked key, never the full value.
 
 Remove hides a built-in provider and deletes its saved key. `/api/providers`
-lists hidden built-ins so they can be restored. Custom providers can use `apiKey`
-or `local` mode and are deleted when removed.
+lists hidden built-ins so they can be restored. Custom providers are deleted
+when removed.
 
 Test connection asks the server to check the provider. Claude, Codex and
 OpenCode call that provider's `/v1/models` endpoint, using the saved base URL or
-the provider default. DeepAI and Freebuff checks stay local. That test and the
-Freebuff usage lookup are the only outbound requests Harbor makes.
+the provider default. DeepAI and Freebuff checks stay local. Custom providers
+call `/models` for OpenAI SDK or `/v1/models` for Anthropic SDK, without a key
+when none is saved. Those tests, the update check (and the npm install of the
+Freebuff MCP bridge during an update), and the Freebuff usage lookup are the
+only outbound requests Harbor makes.
+
+The update button checks `prsevend/harbor` on GitHub and copies the newer
+release over the install while skipping `data/`, `.git/`, `node_modules/`, and
+`.env*` files. After copying, it runs `npm install --global freebuff-mcp@latest`
+when the Freebuff MCP bridge is missing, so agent spawning keeps working after
+an update. Restart Harbor after an update. To install the bridge manually, run
+the same npm command in a terminal.
 
 ## Privacy
 
@@ -445,6 +485,7 @@ time out after 8 seconds.
 | `paths.mjs` | Per-user default paths with `HARBOR_*` environment overrides |
 | `setup.mjs` | Windows startup helper bridge (status, enable, disable) |
 | `connections.mjs`, `catalog.mjs` | Connections and model catalog |
+| `updater.mjs`, `mcp.mjs` | Harbor release update and Freebuff MCP bridge install |
 | `collectors/*.mjs` | Provider snapshots and live discovery |
 | `public/` | Dashboard HTML, CSS, JavaScript |
 | `public/setup.html`, `setup.css`, `setup.js` | Browser first-run setup page at `/setup` |

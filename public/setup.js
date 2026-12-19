@@ -58,7 +58,7 @@
 
   function focusField(node) {
     if (!node || typeof node.focus !== "function") return;
-    try { node.focus({ preventScroll: true }); } catch (error) { try { node.focus(); } catch (ignored) { /* ignore */ } }
+    try { node.focus({ preventScroll: true }); } catch (error) { try { node.focus(); } catch (ignored) {   } }
   }
 
   function setSubmitBusy(busy, label) {

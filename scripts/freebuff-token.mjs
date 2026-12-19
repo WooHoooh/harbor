@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-// Reads the Freebuff CLI sign-in token for Harbor's isolated Freebuff sessions.
-// The token is printed once as JSON to stdout and is never logged. The "delete"
-// mode removes a temporary keychain entry after a session finishes.
+
+
+
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,7 +53,7 @@ async function getToken() {
     try {
       const value = await Bun.secrets.get({ service: 'freebuff-cli', name });
       if (typeof value === 'string' && value.trim()) return { ok: true, token: value.trim() };
-    } catch { /* try the next path form */ }
+    } catch {   }
   }
   return { ok: false, error: 'no token in credentials' };
 }

@@ -1,7 +1,7 @@
-// DeepAI run status tests for conversations.mjs.
-// A DeepAI turn stays "running" between steps while its latest run row is
-// running and fresh, even after an intermediate assistant note + tool result.
-// Uses a temporary SQLite fixture only.
+
+
+
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,8 +59,8 @@ function buildFixture() {
     id: runId, runId, modelSelection: { instanceId: 'deepai-deepseek', model: MODEL, options: [] },
   });
 
-  // 1. Real shape of the bug: assistant wrote a note, a tool command completed
-  // after it, and the run row is still running.
+
+
   const runId = 'run:thread:mcp%3Atest-running-between:ordinal:1';
   const started = ago(12);
   const noteAt = ago(3);
@@ -73,7 +73,7 @@ function buildFixture() {
     runId, title: 'Ran command', command: 'node check.mjs', updatedAt: toolAt,
   }), toolAt, 1);
 
-  // 2. Same message shape, but the run completed: a finished chat stays finished.
+
   const doneRun = 'run:thread:mcp%3Atest-run-completed:ordinal:1';
   const doneStart = ago(40);
   const doneReply = ago(35);
@@ -86,7 +86,7 @@ function buildFixture() {
     runId: doneRun, title: 'Ran command', command: 'echo hi', updatedAt: doneReply,
   }), doneReply, 1);
 
-  // 3. A "running" row left behind long ago must not keep a chat live forever.
+
   const staleRun = 'run:thread:mcp%3Atest-run-stale:ordinal:1';
   const staleAt = ago(180);
   addThread.run(STALE_ID, 'Stale running row', staleAt, staleAt, THREAD_PAYLOAD);
@@ -97,7 +97,7 @@ function buildFixture() {
     runId: staleRun, title: 'Ran command', command: 'sleep 1', updatedAt: staleAt,
   }), staleAt, 1);
 
-  // 4. A fresh run that only has its user prompt stored so far.
+
   const freshRun = 'run:thread:mcp%3Atest-run-starting:ordinal:1';
   const freshAt = ago(0.3);
   addThread.run(FRESH_ID, 'Fresh run', freshAt, freshAt, THREAD_PAYLOAD);
@@ -110,7 +110,7 @@ buildFixture();
 const conversations = await import('../conversations.mjs');
 
 test.after(() => {
-  try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+  try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch {   }
 });
 
 test('DeepAI chat stays running between steps while its latest run is running', async () => {

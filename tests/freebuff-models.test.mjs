@@ -1,6 +1,6 @@
-// Tests for Freebuff model/effort validation in conversations.mjs. Pure logic
-// only: no bridge process is spawned, no chat is created, and no real
-// registry/chat data is read or written.
+
+
+
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +14,8 @@ function catalogModel(id) {
   return FREEBUFF_MODELS.find((model) => model.id === id) || null;
 }
 
-// The catalog mirrors the live Freebuff CLI catalog: every model carries a
-// runtime key, a display name, and the efforts the CLI actually accepts.
+
+
 test('catalog publishes the current Freebuff model list with runtime keys', () => {
   assert.equal(FREEBUFF_MODELS.length, 14, `expected 14 Freebuff models, got ${FREEBUFF_MODELS.length}`);
   const keys = new Set();
@@ -77,7 +77,7 @@ test('resolveFreebuffEffort enforces each model effort list', () => {
   assert.match(bad.error, /minimal, low, high, max/);
   assert.match(bad.error, /ultra/);
 
-  // No effort means the catalog default, never an invented level.
+
   const fallback = resolveFreebuffEffort(flash, '');
   assert.deepEqual(fallback, { ok: true, effort: 'low' });
 });
@@ -88,7 +88,7 @@ test('resolveFreebuffEffort respects model effort lists and fixed efforts', () =
   assert.equal(resolveFreebuffEffort(luna, 'xhigh').ok, true);
   assert.equal(resolveFreebuffEffort(luna, 'max').ok, false);
 
-  // Fixed-effort models publish one level and ignore the requested level.
+
   const solar = catalogModel('upstage/solar-mini4');
   assert.equal(solar.fixedEffort, true);
   assert.deepEqual(resolveFreebuffEffort(solar, ''), { ok: true, effort: 'high' });
@@ -112,9 +112,9 @@ test('freebuffModelName prefers catalog names and always returns a label', () =>
   assert.equal(freebuffModelName('openai/gpt-6-luna'), 'GPT-6 Luna');
   assert.equal(freebuffModelName('deepseek/deepseek-v4-flash'), 'DeepSeek V4.1 Flash');
   assert.equal(freebuffModelName('upstage/solar-mini4'), 'Solar Mini 4.5');
-  // Case-insensitive lookup still resolves the catalog row.
+
   assert.equal(freebuffModelName('DEEPSEEK/DEEPSEEK-V4-FLASH-FAST'), 'DeepSeek V4.1 Flash Fast');
-  // Unknown but well-formed ids degrade to a readable tail instead of a blank.
+
   assert.equal(freebuffModelName('vendor/unknown-model-9'), 'Unknown Model 9');
   assert.equal(freebuffModelName(''), '');
 });
