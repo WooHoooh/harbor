@@ -51,7 +51,7 @@ test('bundled Harbor skill replaces xqc-swarm and includes its helper scripts', 
     assert.equal(fs.existsSync(path.join(root, file)), true, `missing bundled skill file: ${file}`);
   }
   const skill = fs.readFileSync(path.join(root, 'SKILL.md'), 'utf8');
-  assert.match(skill, /^---\nname: harbor\n/);
+  assert.match(skill, /^---\r?\nname: harbor\r?\n/);
   assert.doesNotMatch(skill, /xqc-swarm/i);
   assert.match(skill, /DeepAI Code/);
   assert.match(skill, /Freebuff CLI/);

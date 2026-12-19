@@ -162,7 +162,7 @@ test('ensureHarborSkill renames the legacy skill, keeps state, and updates MCP c
   assert.equal(fs.existsSync(legacy), false, 'legacy xqc-swarm folder should be renamed');
   assert.equal(fs.readFileSync(path.join(target, '.state', 'deepai-auth.json'), 'utf8'), JSON.stringify({ token: 'test-state-token' }));
   const skillText = fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8');
-  assert.match(skillText, /^---\nname: harbor\n/);
+  assert.match(skillText, /^---\r?\nname: harbor\r?\n/);
   assert.doesNotMatch(skillText, /xqc-swarm/i);
   for (const file of ['scripts/deepai-swarm.mjs', 'scripts/freebuff-contact.mjs', 'scripts/swarm-mcp.mjs', 'FREEBUFF-CONTACT.md']) {
     assert.equal(fs.existsSync(path.join(target, file)), true, `${file} should be installed`);
