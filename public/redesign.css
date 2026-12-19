@@ -1,0 +1,1584 @@
+/* ==========================================================================
+   Harbor redesign: full-bleed desktop workspace.
+   Loaded last, after styles.css, mobile.css, tree.css and upgrade.css.
+   Mobile breakpoints stay in mobile-fix.css; this file is desktop-first and
+   degrades to the existing styles at <= 820px.
+
+   What this file does
+   - Removes the "boxed window": no outer card margin, border, radius or
+     shadow around Chat. The view runs edge to edge below the topbar and is
+     exactly as tall as the viewport under it, so the page itself never
+     scrolls on desktop Chat.
+   - Chat is two columns: Conversations (left rail) + conversation (main).
+     Edge-to-edge hairlines instead of a floating card.
+   - "Session & usage" (the whole .chat-side-panels column: session, what is
+     happening, changes) is an off-canvas right drawer, closed by default and
+     opened with a workspace class.
+   - Messages sit in one centered reading track, the composer is pinned to the
+     bottom of the chat, and only the message list scrolls.
+   - Every other view gets a clean full-bleed content area: data views fill
+     the width while prose keeps a readable measure.
+
+   Hooks the Supervisor must add (see the report for exact snippets)
+   1. class `.workspace` on the chat view wrapper  (.view[data-view="chat"]).
+   2. `.workspace.is-session-open` - toggles the session drawer and backdrop.
+      Persist this on the workspace element only (it is destroyed on every
+      render). Also reflect state on the trigger via aria-expanded and
+      aria-controls (the aside it controls gets an id).
+   3. A trigger button `.chat-session-toggle` inside `.chat-head-actions`
+      (suggested: btn btn-sm, icon + label "Session"). Optional: place it
+      before the Refresh button. Add `.is-active` when the drawer is open.
+   4. A backdrop element `.workspace-backdrop` directly inside `.workspace`
+      (before .chat-layout), type="button", aria-label="Close session panel".
+      Click toggles is-session-open off. Escape should close it, and focus
+      should move into the drawer when opened and back to the trigger when
+      closed. Only rendered for the loaded-conversation state.
+   5. Optional: an explicit close button `.chat-session-close` inside the
+      drawer header. It is hidden unless present.
+   6. Optional: `data-applied` / `aria-pressed` on `.chat-model-new` when the
+      model picker switches the running conversation, so we can hide that
+      duplicate "New chat" button.
+   7. Inline index.html: `<link rel="stylesheet" href="redesign.css">` after
+      upgrade.css, or merge this file last into the bundle.
+   None of the above changes are required for the layout itself; hooks 1-4 are
+   what make the drawer reachable. Without them the drawer stays closed and
+   the conversation simply has no session panel (the nav "Session details"
+   command cannot reveal it either - wire it to the same class).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Design tokens for this layer. The light/dark palette comes from
+      styles.css; everything here derives from it so both themes stay in sync.
+      The one literal is a monochrome-aware scrim, because --scrim is black in
+      both themes and would read as a heavy grey blink in the light theme.
+   -------------------------------------------------------------------------- */
+:root,
+[data-theme="dark"] {
+  --rd-accent-strong: var(--text);
+  --rd-rail: #0a0a0a;
+  --rd-track: #0c0c0c;
+  --rd-drill: #0d0d0d;
+  --rd-hairline: rgba(255, 255, 255, .07);
+  --rd-hairline-strong: rgba(255, 255, 255, .14);
+  --rd-field: rgba(255, 255, 255, .04);
+  --rd-bubble: rgba(255, 255, 255, .06);
+  --rd-scrim: rgba(0, 0, 0, .56);
+  --rd-drawer-shadow: -32px 0 64px -40px rgba(0, 0, 0, .7);
+}
+
+[data-theme="light"] {
+  --rd-accent-strong: #111111;
+  --rd-rail: #ededed;
+  --rd-track: #ffffff;
+  --rd-drill: #f7f7f7;
+  --rd-hairline: rgba(0, 0, 0, .07);
+  --rd-hairline-strong: rgba(0, 0, 0, .14);
+  --rd-field: rgba(0, 0, 0, .035);
+  --rd-bubble: rgba(0, 0, 0, .05);
+  --rd-scrim: rgba(24, 24, 24, .3);
+  --rd-drawer-shadow: -32px 0 64px -44px rgba(0, 0, 0, .28);
+}
+
+/* Chat is white in the light theme and near-black in the dark theme so it
+   reads as a workspace surface, not a card on a page. */
+.view[data-view="chat"] {
+  --rd-chat-bg: var(--rd-track);
+  --rd-chat-soft: var(--rd-drill);
+}
+
+[data-theme="light"] .view[data-view="chat"] {
+  --rd-chat-bg: #ffffff;
+  --rd-chat-soft: #fafafa;
+}
+
+/* Reading measure shared by the chat head, messages and composer. */
+.view[data-view="chat"] {
+  --rd-measure: 780px;
+  --rd-gutter: clamp(20px, 4.2vw, 64px);
+  --rd-drawer-motion: 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view[data-view="chat"] { --rd-drawer-motion: 0ms; }
+}
+
+/* --------------------------------------------------------------------------
+   2. Shell. The whole window is the workspace; the topbar stays sticky above
+      it with a hairline. No decoration added here beyond that.
+   -------------------------------------------------------------------------- */
+.app {
+  min-height: 100vh;
+}
+
+/* The nav backdrop is only a mobile hook; it must not be a grid item. */
+.nav-backdrop {
+  display: none;
+}
+
+.main {
+  min-height: 100vh;
+}
+
+.topbar {
+  z-index: 40;
+  border-bottom: 1px solid var(--rd-hairline);
+  background: var(--topbar-bg);
+  backdrop-filter: none;
+}
+
+.topbar:hover {
+  border-bottom-color: var(--rd-hairline);
+}
+
+.topbar h1 {
+  white-space: nowrap;
+}
+
+/* The page gutter now shows a scrollbar; keep the icon buttons off it. */
+.topbar-tools {
+  padding-right: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   3. Main content is full-bleed. Data views fill the width; prose, intros and
+      help text get an explicit max-width so lines stay easy to read.
+   -------------------------------------------------------------------------- */
+.main-content {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 32px clamp(20px, 3.2vw, 48px) 56px;
+  scroll-padding-top: 24px;
+}
+
+.view {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 24px;
+}
+
+/* Data views use the whole content width on wide screens. Cards, tables,
+   charts and grids stretch with the window; only prose keeps a readable
+   measure. */
+.view > .overview-grid,
+.view > .settings-page,
+.view > .summary-strip,
+.view > .agent-summary,
+.view > .panel,
+.view > .session-group,
+.view > .model-groups,
+.view > .limit-provider-stack,
+.view > .agent-grid,
+.view > .agents-toolbar,
+.view > .models-toolbar {
+  max-width: none;
+}
+
+/* Settings cards flow into two balanced columns on wide screens. The intro,
+   theme picker and footnote span the full width above and below them. */
+@media (min-width: 1500px) {
+  .settings-page {
+    display: block;
+    columns: 2;
+    column-gap: 16px;
+  }
+
+  .settings-page > * {
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    margin-bottom: 16px;
+  }
+
+  .settings-page > .settings-page-head,
+  .settings-page > .themes-section,
+  .settings-page > .settings-footnote {
+    column-span: all;
+  }
+
+  .settings-page > .appearance-row {
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+
+  .settings-page > .settings-footnote {
+    margin-bottom: 0;
+  }
+}
+
+.settings-page-head {
+  max-width: 680px;
+}
+
+.view-note {
+  max-width: 920px;
+}
+
+/* Data views stay dense; prose inside them keeps a readable measure. */
+.panel-sub,
+.view-note p,
+.settings-page-copy,
+.drawer-intro,
+.empty-state {
+  max-width: 64ch;
+}
+
+/* Keep text rows comfortable when the row now spans a wide viewport. */
+.panel-body {
+  padding: 18px 0;
+}
+
+/* --------------------------------------------------------------------------
+   4. Chat workspace: fills the viewport under the topbar.
+   -------------------------------------------------------------------------- */
+.view[data-view="chat"] {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+
+/* The chat script inserts .chat-layout directly; tolerate a .workspace
+   wrapper too, so the hook is optional for layout. */
+.workspace,
+.view[data-view="chat"] > .chat-layout {
+  position: relative;
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.workspace > .chat-layout {
+  flex: 1;
+}
+
+.chat-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  width: 100%;
+  height: calc(100vh - var(--rd-topbar, 84px) - var(--rd-errors, 0px));
+  height: calc(100dvh - var(--rd-topbar, 84px) - var(--rd-errors, 0px));
+  min-height: 440px;
+  overflow: hidden;
+  border: 0;
+  border-top: 1px solid var(--rd-hairline);
+  border-radius: 0;
+  background: var(--rd-chat-bg);
+  box-shadow: none;
+}
+
+/* The chat view owns the whole space under the topbar: no page gutter, no
+   outer scroll, no boxed card. app.js puts .is-chat on .app and .main. */
+.app.is-chat {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app.is-chat .main,
+.main.is-chat {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app.is-chat .main-content {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app.is-chat #content {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.app.is-chat .view[data-view="chat"] {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+}
+
+.app.is-chat .workspace {
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.app.is-chat .workspace > .chat-layout {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+/* --------------------------------------------------------------------------
+   5. Conversations rail.
+   -------------------------------------------------------------------------- */
+/* Mobile-only controls stay hidden while the desktop rail is always visible. */
+.chat-sidebar-toggle,
+.chat-list-close {
+  display: none;
+}
+
+.chat-sidebar {
+  gap: 12px;
+  padding: 18px 12px 14px;
+  border-right: 1px solid var(--rd-hairline);
+  background: var(--rd-chat-soft);
+}
+
+.chat-sidebar-head {
+  padding: 0 6px;
+}
+
+.chat-sidebar-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -.01em;
+}
+
+.chat-sidebar-actions {
+  gap: 4px;
+}
+
+.chat-new-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-color: var(--rd-hairline-strong);
+  background: transparent;
+  font: 12px var(--sans);
+}
+
+.chat-filters {
+  padding: 0 4px;
+  gap: 4px;
+}
+
+.chat-filters .chip {
+  height: 26px;
+  padding: 0 9px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-3);
+  font: 11.5px var(--sans);
+}
+
+.chat-filters .chip:hover {
+  border-color: transparent;
+  background: var(--rd-field);
+  color: var(--text-2);
+}
+
+.chat-filters .chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--rd-bubble);
+  color: var(--text);
+}
+
+.chat-search {
+  height: 32px;
+  margin: 0 4px;
+  width: calc(100% - 8px);
+  padding: 0 10px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: var(--rd-field);
+  font: 12.5px var(--sans);
+}
+
+.chat-search:hover {
+  border-color: var(--rd-hairline);
+}
+
+.chat-search:focus {
+  border-color: var(--rd-hairline-strong);
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.chat-search::placeholder {
+  color: var(--text-3);
+}
+
+.chat-list {
+  gap: 1px;
+  padding: 0 0 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rd-hairline-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+.chat-list-empty {
+  padding: 10px 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.chat-item {
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 7px;
+}
+
+.chat-item:hover {
+  background: var(--rd-field);
+}
+
+.chat-item.is-active {
+  border: 0;
+  background: var(--rd-bubble);
+}
+
+.chat-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.chat-item-title {
+  font-size: 12.5px;
+  font-weight: 520;
+}
+
+.chat-item.is-active .chat-item-title {
+  font-weight: 580;
+}
+
+.chat-item-meta,
+.chat-item-time {
+  font-size: 10.5px;
+}
+
+.chat-item:not(.is-active):not(:hover) .chat-item-last {
+  color: var(--text-3);
+}
+
+/* --------------------------------------------------------------------------
+   6. Conversation column.
+   -------------------------------------------------------------------------- */
+.chat-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--rd-chat-bg);
+}
+
+.chat-head {
+  flex: none;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 16px var(--rd-gutter) 14px;
+  border-bottom: 1px solid var(--rd-hairline);
+}
+
+.chat-head-copy {
+  flex: 1 1 280px;
+}
+
+.chat-title {
+  font-size: 18px;
+  font-weight: 590;
+  letter-spacing: -.028em;
+  line-height: 1.3;
+}
+
+.chat-head-meta {
+  gap: 5px 10px;
+  margin-top: 5px;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.chat-head-meta .provider-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.chat-head-meta .provider-logo .provider-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.chat-head-meta .badge {
+  border-color: transparent;
+  background: var(--rd-field);
+  font: 11px var(--sans);
+}
+
+.chat-head-actions {
+  gap: 6px;
+}
+
+.chat-head-actions .btn {
+  height: 32px;
+  gap: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  font: 12.5px var(--sans);
+}
+
+.chat-head-actions .btn:hover {
+  border-color: var(--rd-hairline-strong);
+  background: var(--rd-field);
+  color: var(--text);
+}
+
+.chat-head-actions .btn .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.chat-head-actions .chat-head-agents {
+  border-color: var(--rd-hairline-strong);
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+/* Session drawer trigger. Solid when open. */
+.chat-session-toggle {
+  margin-left: auto;
+  gap: 6px;
+}
+
+.chat-session-toggle .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.chat-session-toggle[aria-expanded="true"],
+.chat-session-toggle.is-active {
+  border-color: var(--rd-hairline-strong);
+  background: var(--rd-bubble);
+  color: var(--text);
+}
+
+/* Model row reads as a working toolbar, not another card. */
+.chat-model-bar {
+  flex: none;
+  gap: 8px 12px;
+  padding: 7px var(--rd-gutter);
+  border-bottom: 1px solid var(--rd-hairline);
+  background: var(--rd-chat-bg);
+}
+
+.chat-model-bar .chat-switch,
+.chat-model-bar .chat-picker {
+  height: 30px;
+  border-color: transparent;
+  background: var(--rd-field);
+}
+
+.chat-model-bar .chat-switch:hover,
+.chat-model-bar .chat-picker:hover {
+  border-color: var(--rd-hairline);
+}
+
+.chat-model-bar .chat-switch:focus-within,
+.chat-model-bar .chat-picker:focus-within {
+  border-color: var(--rd-hairline-strong);
+  box-shadow: none;
+}
+
+.chat-switch-select,
+.chat-picker-select {
+  max-width: 280px;
+  font: 12.5px var(--sans);
+}
+
+.chat-model-field {
+  gap: 6px;
+}
+
+.chat-model-label {
+  font: 11.5px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.chat-model-effort,
+.chat-model-select {
+  height: 30px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: 6px;
+  background: var(--rd-field);
+  font: 12.5px var(--sans);
+}
+
+.chat-model-effort:hover,
+.chat-model-select:hover {
+  border-color: var(--rd-hairline);
+}
+
+.chat-model-status,
+.chat-model-hint,
+.chat-model-error {
+  font: 11.5px var(--sans);
+}
+
+.chat-model-new {
+  height: 28px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-3);
+  font: 12px var(--sans);
+}
+
+.chat-model-new:hover {
+  border-color: var(--rd-hairline-strong);
+  color: var(--text);
+}
+
+/* The model picker already switches the model, so its duplicate affordance
+   goes away once the script marks it as applied. */
+.chat-model-new[data-applied],
+.chat-model-new[aria-pressed="true"] {
+  display: none;
+}
+
+/* Live activity is one quiet line of text; it no longer looks like a banner. */
+.chat-live {
+  flex: none;
+  gap: 4px 10px;
+  padding: 6px var(--rd-gutter);
+  border-bottom: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.chat-live .status-dot {
+  width: 5px;
+  height: 5px;
+}
+
+.chat-live-text {
+  -webkit-line-clamp: 1;
+}
+
+.chat-live-refresh {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   7. Messages. The body is a single column now (the side panels moved to the
+      drawer), and the list is the only thing that scrolls.
+   -------------------------------------------------------------------------- */
+.chat-body {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--rd-chat-bg);
+}
+
+.chat-body.is-panel-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chat-messages {
+  padding: 28px var(--rd-gutter) 32px;
+  gap: 26px;
+  font-size: 14px;
+  line-height: 1.62;
+  scroll-padding-block: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rd-hairline-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+/* One reading track: every message and the composer line up. */
+.chat-messages > * {
+  width: 100%;
+  max-width: var(--rd-measure);
+  margin-inline: auto;
+}
+
+.chat-msg {
+  gap: 8px;
+  align-items: stretch;
+}
+
+.chat-msg.is-user {
+  align-items: flex-end;
+}
+
+.chat-msg-head {
+  gap: 8px;
+  color: var(--text-3);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 560;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.chat-msg-role {
+  color: var(--text-2);
+}
+
+.chat-msg-head::after {
+  content: "";
+  min-width: 24px;
+  flex: 1;
+  height: 1px;
+  align-self: center;
+  margin: 1px 0;
+  background: var(--rd-hairline);
+}
+
+.chat-msg.is-user .chat-msg-head::after {
+  display: none;
+}
+
+.chat-msg-body {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.chat-msg.is-user .chat-msg-body {
+  max-width: min(78%, 600px);
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--rd-bubble);
+}
+
+.chat-msg.is-system .chat-msg-body {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.chat-text-block + .chat-text-block {
+  margin-top: 11px;
+}
+
+.chat-msg-body p,
+.chat-msg-body ul,
+.chat-msg-body ol {
+  max-width: 72ch;
+}
+
+.chat-code {
+  margin-top: 11px;
+  padding: 12px 14px;
+  border-color: var(--rd-hairline);
+  border-radius: 8px;
+  background: var(--rd-field);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.chat-code[data-lang]::before {
+  font: 11px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.chat-thinking summary {
+  font: 12px var(--sans);
+}
+
+.chat-thinking-text {
+  max-height: 260px;
+  padding: 10px 12px;
+  border-color: var(--rd-hairline-strong);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.chat-tools,
+.chat-tools-group {
+  margin-top: 10px;
+}
+
+.chat-tool,
+.chat-tools-group {
+  border-color: var(--rd-hairline);
+  border-radius: 8px;
+  background: var(--rd-field);
+}
+
+.chat-tool-summary,
+.chat-tools-summary {
+  padding: 7px 10px;
+  font: 12px var(--sans);
+}
+
+.chat-tool-name {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.chat-tool-output {
+  font-size: 11.5px;
+}
+
+.chat-inline-code {
+  font-size: 12.5px;
+}
+
+/* Calm empty / loading states inside the big surface. Full flex shorthand so
+   they win over the upgrade.css margin rule. */
+.chat-main > .loading-state,
+.chat-main > .empty-state {
+  width: 100%;
+  max-width: 460px;
+  flex: 0 1 auto;
+  align-self: center;
+  margin: auto;
+  padding: 32px 24px;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* New chat screen: same full-bleed surface, form gets a readable width. */
+.chat-home {
+  max-width: var(--rd-measure);
+  gap: 20px;
+  margin: 0 auto;
+  padding: 44px var(--rd-gutter) 40px;
+}
+
+.chat-home-kicker {
+  font: 12px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.chat-home-title {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -.035em;
+}
+
+.chat-home-note {
+  max-width: 58ch;
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.chat-new-form {
+  gap: 10px;
+  padding: 18px;
+  border-color: var(--rd-hairline-strong);
+  border-radius: 11px;
+  background: var(--rd-chat-soft);
+}
+
+.chat-new-title,
+.chat-new-message {
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--rd-hairline-strong);
+  border-radius: 7px;
+  background: var(--rd-field);
+  color: var(--text);
+  font: 13px/1.45 var(--sans);
+  outline: none;
+  resize: vertical;
+}
+
+.chat-new-title {
+  height: 34px;
+}
+
+.chat-new-message {
+  min-height: 84px;
+}
+
+.chat-new-title:focus,
+.chat-new-message:focus {
+  border-color: var(--rd-accent-strong);
+  box-shadow: none;
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+/* --------------------------------------------------------------------------
+   8. Composer pinned to the bottom of the chat.
+   -------------------------------------------------------------------------- */
+.chat-composer-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+  padding: 8px var(--rd-gutter) max(14px, env(safe-area-inset-bottom));
+  border-top: 0;
+  background: var(--rd-chat-bg);
+}
+
+/* Soft fade marks the pinned composer without a hard card edge. */
+.chat-composer-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -28px 0 auto;
+  height: 28px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--rd-chat-bg));
+}
+
+.chat-composer {
+  align-items: center;
+  gap: 6px;
+  max-width: var(--rd-measure);
+  margin: 0 auto;
+  padding: 5px 5px 5px 12px;
+  border: 1px solid var(--rd-hairline-strong);
+  border-radius: 14px;
+  background: var(--rd-chat-soft);
+  transition: border-color 140ms var(--ease);
+}
+
+.chat-composer:focus-within {
+  border-color: var(--rd-accent-strong);
+}
+
+.chat-input {
+  min-height: 34px;
+  max-height: 168px;
+  flex: 1 1 auto;
+  padding: 7px 0;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: 13.5px/1.5 var(--sans);
+}
+
+.chat-input:focus {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.chat-input::placeholder {
+  color: var(--text-3);
+}
+
+.chat-composer-side {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-composer-buttons {
+  gap: 5px;
+}
+
+.chat-composer-agents {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  font: 12px var(--sans);
+}
+
+.chat-composer-agents:hover {
+  border-color: var(--rd-hairline-strong);
+  background: var(--rd-field);
+  color: var(--text);
+}
+
+.chat-send {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--rd-accent-strong);
+  color: var(--rd-chat-bg);
+  font: 12px var(--sans);
+}
+
+[data-theme="dark"] .chat-send {
+  color: #080808;
+}
+
+.chat-send:hover {
+  border-color: transparent;
+  background: var(--rd-accent-strong);
+  opacity: .9;
+}
+
+.chat-send:disabled {
+  background: var(--rd-field);
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.chat-send .icon {
+  width: 14px;
+  height: 14px;
+  color: currentColor;
+}
+
+.chat-composer-hint {
+  display: none;
+}
+
+.chat-composer-error {
+  max-width: var(--rd-measure);
+  margin: 8px auto 0;
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   9. Session & usage drawer (controls the whole side column).
+   `.chat-side-panels` is the existing stage div; it becomes the fixed drawer
+   so the three panels need no extra wrapper from the script.
+   -------------------------------------------------------------------------- */
+.chat-side-panels {
+  position: fixed;
+  top: var(--rd-drawer-top, 0px);
+  right: 0;
+  bottom: 0;
+  left: auto;
+  z-index: 80;
+  display: flex;
+  width: min(400px, 100vw);
+  min-height: 0;
+  max-height: none;
+  flex-direction: column;
+  gap: 22px;
+  padding: 22px 22px 28px;
+  overflow-y: auto;
+  border-left: 1px solid var(--rd-hairline-strong);
+  background: var(--panel);
+  box-shadow: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition:
+    transform var(--rd-drawer-motion, 220ms) var(--ease),
+    visibility 0s linear var(--rd-drawer-motion, 220ms);
+}
+
+.chat-body.is-panel-hidden .chat-side-panels {
+  display: flex;
+}
+
+.workspace.is-session-open .chat-side-panels {
+  box-shadow: var(--rd-drawer-shadow);
+  transform: translateX(0);
+  visibility: visible;
+  transition:
+    transform var(--rd-drawer-motion, 220ms) var(--ease),
+    visibility 0s linear 0s;
+}
+
+/* Hidden drawer contents stay inert. Focusable controls inside must not be
+   tabbable while closed: set `inert` on the aside when closed (this is also
+   covered by the visibility rule below). */
+.workspace:not(.is-session-open) .chat-side-panels {
+  pointer-events: none;
+}
+
+.workspace:not(.is-session-open) .chat-side-panels :is(a, button, input, select, textarea, summary, [tabindex]) {
+  visibility: hidden;
+}
+
+.chat-side-title {
+  margin-bottom: 10px;
+  color: var(--text-3);
+  font: 12px var(--sans);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.chat-session-panel {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--rd-hairline);
+}
+
+.chat-session-body {
+  gap: 14px;
+}
+
+.session-block-title {
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.session-metric-label {
+  font-size: 12px;
+}
+
+.session-metric-value {
+  font-size: 11.5px;
+}
+
+.session-metric-hint,
+.session-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.session-block-sub,
+.session-event,
+.session-chip {
+  font-size: 11px;
+}
+
+.session-meter {
+  height: 3px;
+  border-radius: 2px;
+}
+
+.session-warning {
+  font-size: 12px;
+}
+
+.chat-activity-title {
+  font-size: 12.5px;
+}
+
+.chat-activity-status,
+.chat-activity-time {
+  font-size: 11px;
+}
+
+.chat-activity-detail {
+  font-size: 11.5px;
+}
+
+.chat-panel-empty {
+  font-size: 12.5px;
+}
+
+/* Optional close button inside the drawer. */
+.chat-session-close {
+  display: none;
+}
+
+.workspace .chat-session-close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  margin: -8px -8px 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.workspace .chat-session-close:hover {
+  border-color: var(--rd-hairline-strong);
+  background: var(--rd-field);
+  color: var(--text);
+}
+
+.workspace .chat-session-close .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Backdrop sits over the conversation only; the topbar stays clickable. */
+.workspace-backdrop {
+  position: fixed;
+  top: var(--rd-drawer-top, 0px);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 79;
+  display: none;
+  padding: 0;
+  border: 0;
+  background: var(--rd-scrim);
+  opacity: 0;
+  cursor: default;
+  transition: opacity var(--rd-drawer-motion, 220ms) var(--ease);
+}
+
+.workspace.is-session-open .workspace-backdrop {
+  display: block;
+  opacity: 1;
+}
+
+/* Keep the private accent colours of the page out of the chat surface. */
+.view[data-view="chat"] a {
+  color: inherit;
+}
+
+/* Instance fallback: if the script puts is-session-open on .workspace, the
+   drawer is handled above. These rules also let the class work on the body,
+   the .app shell or the .view itself, so a misplaced toggle still opens it. */
+
+.is-session-open .chat-side-panels {
+  box-shadow: var(--rd-drawer-shadow);
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform var(--rd-drawer-motion, 200ms) var(--ease),
+    visibility 0s linear 0s;
+}
+
+.is-session-open .chat-side-panels :is(a, button, input, select, textarea, summary, [tabindex]) {
+  visibility: visible;
+}
+
+.is-session-open > .workspace-backdrop,
+.is-session-open .workspace-backdrop {
+  display: block;
+  opacity: 1;
+}
+
+.is-session-open > .chat-layout .chat-head-actions > .chat-session-toggle,
+.is-session-open .chat-session-toggle[aria-expanded="true"] {
+  border-color: var(--rd-hairline-strong);
+  background: var(--rd-bubble);
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   10. Modals opened from chat (+ Agents) sit above the drawer.
+   -------------------------------------------------------------------------- */
+.spawn-layer {
+  z-index: 120;
+}
+
+.drawer-layer {
+  z-index: 130;
+}
+
+/* --------------------------------------------------------------------------
+   11. Narrow desktop: tighter rails and gutters. mobile-fix.css owns every
+       rule below the desktop breakpoint.
+   -------------------------------------------------------------------------- */
+@media (max-width: 1100px) {
+  .chat-layout {
+    grid-template-columns: 268px minmax(0, 1fr);
+  }
+}
+
+/* Small desktop / tablet: tighter gutters. No phone rules here - mobile-fix.css
+   owns every change below the desktop breakpoint, including any drawer
+   fallback for screens where the viewport-height chrome would run out. */
+@media (max-width: 1000px) {
+  .main-content {
+    padding: 24px 20px 48px;
+  }
+
+  .view[data-view="chat"] {
+    --rd-gutter: 20px;
+  }
+
+  .chat-layout {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   12. Security settings: device ID, PIN change, and lock action.
+   -------------------------------------------------------------------------- */
+.settings-security {
+  gap: 14px;
+}
+
+.security-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.security-device {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.security-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.security-id {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--text);
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.security-copy {
+  flex: none;
+}
+
+.security-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.security-form-title {
+  grid-column: 1 / -1;
+  margin: 0 0 2px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.security-form .form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.security-form label {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.security-pin-message {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.security-form .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.security-signout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.security-signout-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 640px) {
+  .security-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   13. Chat controls: compact home pickers, slimmer composer, rail toggle.
+   The density pass is desktop-only; mobile-fix.css owns the touch sizing.
+   -------------------------------------------------------------------------- */
+
+/* Layout hooks for the optional composer and new-chat rows. They stay
+   layout-only so app.js can add the elements without another stylesheet. */
+.chat-composer-tools {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-composer-model {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-composer-tools .chat-picker,
+.chat-composer-model .chat-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-new-pickers {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-new-pickers > .chat-picker {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 150px;
+}
+
+.chat-new-actions .chat-picker-row {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 100%;
+  gap: 8px;
+}
+
+@media (min-width: 981px) {
+  /* Close is usable on desktop now that the rail can collapse. */
+  .chat-list-close {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 6px;
+  }
+
+  .chat-layout.is-rail-closed,
+  .workspace.is-rail-closed .chat-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-layout.is-rail-closed > .chat-sidebar,
+  .workspace.is-rail-closed .chat-layout > .chat-sidebar {
+    display: none;
+  }
+
+  .chat-picker-row {
+    gap: 8px;
+  }
+
+  .chat-picker {
+    height: 32px;
+    min-height: 32px;
+    gap: 5px;
+    padding: 0 3px 0 5px;
+    border-radius: 7px;
+  }
+
+  .chat-picker:focus-within {
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .chat-picker .provider-logo {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    font-size: 8.5px;
+  }
+
+  .chat-picker .provider-logo .provider-icon {
+    width: 11px;
+    height: 11px;
+  }
+
+  .chat-picker-name {
+    font-size: 12px;
+  }
+
+  .chat-picker-select {
+    height: 28px;
+    min-height: 0;
+    padding: 0 3px;
+    font-size: 12px;
+  }
+
+  .chat-picker > .harbor-select {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .chat-picker > .harbor-select .harbor-select-trigger {
+    height: 28px;
+    min-height: 0;
+    gap: 4px;
+    padding: 0 1px 0 3px;
+    font-size: 12px;
+  }
+
+  .chat-picker > .harbor-select .harbor-select-chevron,
+  .chat-picker > .harbor-select .harbor-select-chevron svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .chat-presets {
+    gap: 6px;
+  }
+
+  .chat-preset {
+    min-height: 28px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+
+  .chat-new-actions {
+    gap: 8px 10px;
+  }
+
+  .chat-new-actions .btn {
+    height: 32px;
+  }
+
+  .chat-new-submit {
+    padding: 0 12px;
+  }
+
+  .chat-new-hint {
+    font-size: 9.5px;
+  }
+
+  .chat-send .icon {
+    width: 13px;
+    height: 13px;
+  }
+}

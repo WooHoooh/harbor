@@ -1,0 +1,1674 @@
+/* ==========================================================================
+   Harbor mobile + touch responsiveness
+   Loaded after styles.css. No markup or JS changes are required.
+
+   Width breakpoints: 820px (tablet), 600px (phone), 430px (small phone).
+   Also covers coarse pointers and short landscape phones. All colour comes
+   from the existing monochrome tokens in styles.css.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Shared overflow guards
+   -------------------------------------------------------------------------- */
+
+body {
+  max-width: 100%;
+}
+
+#content {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Flex/grid children that hold changing text need to be allowed to shrink. */
+:where(
+  .app,
+  .main,
+  .topbar,
+  .topbar-title,
+  .topbar-tools,
+  .main-content,
+  .view,
+  .summary-strip,
+  .summary-item,
+  .overview-grid,
+  .panel,
+  .panel-head,
+  .panel-title-wrap,
+  .panel-body,
+  .agent-list,
+  .agent-row,
+  .agent-body,
+  .agent-line,
+  .agent-meta,
+  .session-group,
+  .session-panel,
+  .session-row,
+  .session-main,
+  .usage-grid,
+  .usage-card,
+  .usage-provider,
+  .usage-summary,
+  .usage-summary-copy,
+  .breakdown,
+  .breakdown-cell,
+  .provider-bars,
+  .provider-bar-row,
+  .provider-bar-head,
+  .provider-bar-name,
+  .models-toolbar,
+  .model-controls,
+  .search-field,
+  .filter-chips,
+  .model-grid,
+  .model-card,
+  .model-groups,
+  .model-group,
+  .model-group-head,
+  .model-row,
+  .model-row-copy,
+  .limit-provider-stack,
+  .limit-provider-card,
+  .limit-provider-head,
+  .limit-provider-id,
+  .limit-provider-copy,
+  .limit-provider-side,
+  .limit-provider-grid,
+  .limit-card,
+  .limit-info,
+  .drawer,
+  .drawer-head,
+  .drawer-scroll,
+  .appearance-row,
+  .connection-stack,
+  .connection-card,
+  .connection-head,
+  .connection-title-wrap,
+  .connection-form,
+  .connection-actions,
+  .custom-provider-form,
+  .provider-choices,
+  .form-field,
+  [data-view="tree"],
+  .tree-intro,
+  .tree-host,
+  .tree-meta,
+  .tree-shell,
+  .tree-view,
+  .tree-panel,
+  .tree-toolbar,
+  .tree-legend
+) {
+  min-width: 0;
+}
+
+/* Long identifiers, provider names, and task text must never create a page
+   scrollbar. Only text containers are targeted; buttons stay intact. */
+:where(
+  .agent-name,
+  .agent-task,
+  .session-title,
+  .session-meta,
+  .model-row-name,
+  .model-row-id,
+  .model-provider,
+  .model-id,
+  .model-notes,
+  .connection-name,
+  .connection-mode,
+  .connection-message,
+  .masked-key,
+  .limit-label,
+  .limit-meta,
+  .limit-provider-name,
+  .limit-provider-meta,
+  .limit-checked,
+  .provider-bar-name,
+  .kpi-meta,
+  .summary-label,
+  .panel-sub,
+  .setting-note,
+  .drawer-intro,
+  .source-line-text,
+  .breakdown-value,
+  .session-title,
+  .session-tokens,
+  .usage-summary-value,
+  .usage-empty,
+  .empty-state p,
+  .no-state p,
+  .error-banner p,
+  .error-banner-copy
+) {
+  overflow-wrap: anywhere;
+}
+
+/* Generic table guard for views that choose to add a table wrapper. */
+.table-wrap,
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* The Tree view owns its own layout in tree.css. These guards only stop the
+   shell itself from widening the page and deliberately do not set overflow. */
+[data-view="tree"],
+.tree-intro,
+.tree-host,
+.tree-meta,
+.tree-shell,
+.tree-view,
+.tree-panel,
+.tree-toolbar,
+.tree-legend {
+  max-width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   2. Tablet and below: compact app header with a scrollable tab bar
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 820px) {
+  html {
+    scroll-padding-top: 112px;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    width: 100%;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .app {
+    display: block;
+    min-height: 100dvh;
+  }
+
+  /* The brand row and navigation become one sticky, two-row header. The nav
+     takes over from the JS hamburger without needing any state changes. */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    display: flex;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    padding: env(safe-area-inset-top) 0 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--topbar-bg);
+  }
+
+  .sidebar-top {
+    width: 100%;
+    min-height: 52px;
+    margin: 0;
+    padding: 4px max(16px, env(safe-area-inset-right)) 3px max(16px, env(safe-area-inset-left));
+  }
+
+  .brand {
+    min-height: 44px;
+    padding: 2px 4px;
+  }
+
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .brand-name {
+    font-size: 19px;
+  }
+
+  .sidebar .nav-toggle {
+    display: none;
+  }
+
+  .sidebar > .nav {
+    position: static;
+    inset: auto;
+    z-index: auto;
+    display: flex;
+    width: 100%;
+    max-height: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 4px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition: none;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sidebar > .nav::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  .sidebar > .nav .nav-link {
+    width: auto;
+    height: 44px;
+    min-height: 44px;
+    flex: 0 0 auto;
+    gap: 7px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
+  .sidebar > .nav .nav-link .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .sidebar > .nav .nav-tick {
+    display: none;
+  }
+
+  .sidebar > .nav .nav-rule {
+    width: 1px;
+    height: 24px;
+    flex: 0 0 1px;
+    margin: 0 3px;
+    background: var(--line);
+  }
+
+  .sidebar-foot {
+    display: none;
+  }
+
+  .main {
+    min-height: 100dvh;
+  }
+
+  /* The tab bar is sticky; the page bar scrolls with the document so it does
+     not stack another permanent header on a short screen. */
+  .topbar {
+    position: static;
+    top: auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 14px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+    background: var(--topbar-bg);
+  }
+
+  .topbar h1 {
+    font-size: 26px;
+    line-height: 1.12;
+  }
+
+  .topbar-tools {
+    display: grid;
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sync {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  .sync-time {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .topbar-tools .btn {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .topbar-tools .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .error-region {
+    padding: 12px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  }
+
+  .error-banner {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .error-banner-copy {
+    flex: 1 1 200px;
+  }
+
+  .error-banner .btn {
+    height: 44px;
+    min-height: 44px;
+    font-size: 12px;
+  }
+
+  .main-content {
+    max-width: none;
+    padding: 20px max(16px, env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .view {
+    gap: 20px;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    overflow-wrap: break-word;
+    text-wrap: balance;
+  }
+
+  .skip-link {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    min-height: 44px;
+    padding: 11px 14px;
+    font-size: 13px;
+  }
+
+  /* Overview */
+  .summary-strip {
+    max-width: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-bottom: 24px;
+  }
+
+  .summary-item {
+    min-width: 0;
+    min-height: 68px;
+    gap: 6px;
+    padding: 12px 8px 11px 0;
+  }
+
+  .summary-item + .summary-item {
+    padding-left: 10px;
+  }
+
+  .summary-value {
+    font-size: 26px;
+    line-height: 1;
+  }
+
+  .summary-label {
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpi-card {
+    min-height: 112px;
+    padding: 14px;
+  }
+
+  .kpi-value {
+    font-size: 27px;
+  }
+
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .usage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .model-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  }
+
+  /* Panels, headings, and list rows */
+  .panel-head {
+    min-height: 52px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 0 0 12px;
+  }
+
+  .panel-title {
+    font-size: 18px;
+    line-height: 1.25;
+  }
+
+  .panel-sub {
+    font-size: 12.5px;
+  }
+
+  .panel-head-actions {
+    margin-left: auto;
+  }
+
+  .panel-body {
+    padding: 14px 0 16px;
+  }
+
+  .panel-footer {
+    padding: 10px 0;
+  }
+
+  .text-link,
+  .quiet-link {
+    min-height: 44px;
+    align-items: center;
+    padding: 8px 0;
+    font-size: 12px;
+  }
+
+  .agent-row,
+  .session-panel .agent-row {
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding: 14px 2px;
+  }
+
+  .agent-body {
+    flex: 1 1 auto;
+  }
+
+  .agent-name {
+    font-size: 14.5px;
+    line-height: 1.4;
+  }
+
+  .agent-task {
+    margin: 3px 0 6px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .agent-meta {
+    gap: 4px 8px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .agent-status {
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .provider-logo {
+    width: 32px;
+    height: 32px;
+    font-size: 11px;
+  }
+
+  .provider-logo svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .badge,
+  .status-pill,
+  .connection-status,
+  .connection-state {
+    min-height: 22px;
+    max-width: 100%;
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  .empty-state {
+    gap: 10px;
+    padding: 24px 2px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .empty-state strong {
+    font-size: 13.5px;
+  }
+
+  .empty-state p {
+    font-size: 13px;
+  }
+
+  .empty-state .btn {
+    height: 44px;
+    min-height: 44px;
+    margin-top: 10px;
+    font-size: 12.5px;
+  }
+
+  .loading-state {
+    min-height: 240px;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .loader {
+    width: 20px;
+    height: 20px;
+  }
+
+  .no-state {
+    min-height: 280px;
+    padding: 24px 16px;
+    border-radius: 8px;
+  }
+
+  .no-state-inner {
+    max-width: 100%;
+  }
+
+  .no-state h2 {
+    font-size: 19px;
+  }
+
+  .no-state p {
+    font-size: 13.5px;
+  }
+
+  /* Usage */
+  .view-note {
+    gap: 10px;
+    padding: 12px 14px;
+    font-size: 13px;
+  }
+
+  .view-note-rule {
+    height: 30px;
+  }
+
+  .usage-provider {
+    gap: 8px;
+  }
+
+  .usage-summary {
+    gap: 12px;
+    padding: 14px 0 12px;
+  }
+
+  .usage-summary-value {
+    font-size: 27px;
+  }
+
+  .usage-cost-value {
+    font-size: 15px;
+  }
+
+  .breakdown {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+  }
+
+  .breakdown-cell {
+    padding: 10px 0;
+  }
+
+  .breakdown-cell + .breakdown-cell {
+    padding-left: 10px;
+  }
+
+  .breakdown-label,
+  .breakdown-value {
+    font-size: 12px;
+  }
+
+  .usage-bar-wrap {
+    padding: 13px 0 14px;
+  }
+
+  .usage-source {
+    gap: 4px 8px;
+    padding: 10px 0;
+    font-size: 12px;
+  }
+
+  .source-line {
+    gap: 8px;
+    padding: 9px 0;
+    font-size: 12px;
+  }
+
+  .source-tag {
+    font-size: 12px;
+  }
+
+  .sessions-head {
+    padding: 12px 0 8px;
+    font-size: 12px;
+  }
+
+  .session-row {
+    gap: 10px;
+    padding: 10px 0;
+  }
+
+  .session-title {
+    font-size: 12.5px;
+  }
+
+  .session-meta,
+  .session-time,
+  .session-more {
+    font-size: 12px;
+  }
+
+  .session-tokens {
+    font-size: 12px;
+  }
+
+  .usage-empty {
+    padding: 18px 0;
+    font-size: 12.5px;
+  }
+
+  .usage-total-row {
+    gap: 10px;
+  }
+
+  .usage-total-label,
+  .usage-total-note,
+  .provider-bar-total,
+  .legend-item,
+  .legend-value {
+    font-size: 12px;
+  }
+
+  .provider-bars {
+    gap: 14px;
+  }
+
+  .provider-bar-head {
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .overview-grid .panel .provider-bar-head .provider-bar-name {
+    overflow: visible;
+    font-size: 13px;
+    line-height: 1.35;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .token-bar {
+    height: 8px;
+  }
+
+  .token-bar--wide {
+    height: 11px;
+  }
+
+  /* Agents */
+  .session-group {
+    margin-bottom: 24px;
+  }
+
+  .group-head {
+    margin-bottom: 10px;
+  }
+
+  .group-title {
+    font-size: 18px;
+  }
+
+  .group-count {
+    font-size: 12px;
+  }
+
+  /* Models */
+  .models-toolbar {
+    gap: 14px;
+    padding: 0 0 16px;
+  }
+
+  .model-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .search-field {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px 0 36px;
+    font-size: 16px;
+  }
+
+  .search-field .icon {
+    left: 12px;
+    width: 16px;
+    height: 16px;
+  }
+
+  .filter-chips {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 2px 0 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .filter-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chip {
+    height: 44px;
+    min-height: 44px;
+    flex: 0 0 auto;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .model-count {
+    font-size: 12.5px;
+  }
+
+  .model-group {
+    padding: 20px 0 6px;
+  }
+
+  .model-group-head {
+    gap: 9px;
+    margin-bottom: 7px;
+  }
+
+  .model-group-title {
+    font-size: 18px;
+  }
+
+  .model-row {
+    min-height: 64px;
+    gap: 10px;
+    padding: 10px 2px;
+  }
+
+  .model-row-name {
+    font-size: 15px;
+  }
+
+  .model-row-id,
+  .model-row-context {
+    font-size: 12px;
+  }
+
+  .copy-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .model-id-row {
+    gap: 6px;
+    margin: 10px 0;
+  }
+
+  .model-id {
+    font-size: 12px;
+  }
+
+  .model-badges,
+  .model-specs {
+    gap: 5px 10px;
+  }
+
+  .model-specs {
+    font-size: 12px;
+  }
+
+  .model-notes {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  /* Limits */
+  .limits-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 10px;
+  }
+
+  .limit-card {
+    gap: 10px;
+    padding: 12px;
+    border-radius: 8px;
+  }
+
+  .limit-label {
+    font-size: 13px;
+  }
+
+  .limit-meta {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .limit-provider-stack {
+    gap: 20px;
+  }
+
+  .limit-provider-head {
+    align-items: flex-start;
+    gap: 8px 12px;
+    padding: 14px 0;
+  }
+
+  .limit-provider-name {
+    font-size: 14px;
+  }
+
+  .limit-provider-meta,
+  .limit-checked {
+    font-size: 12px;
+  }
+
+  .limit-provider-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 8px;
+    padding: 0 0 14px;
+  }
+
+  .limit-provider-grid .limit-card {
+    padding: 11px;
+  }
+
+  .limit-provider-empty {
+    margin: 0 0 12px;
+    padding: 12px;
+    font-size: 12px;
+  }
+
+  .limit-reset-time {
+    overflow-wrap: anywhere;
+  }
+
+  /* Tables, if a later view uses one. The wrapper owns the horizontal scroll. */
+  .table-wrap,
+  .table-scroll {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  .table-wrap table,
+  .table-scroll table {
+    min-width: 560px;
+    border-collapse: collapse;
+  }
+
+  /* Settings drawer */
+  .drawer {
+    width: min(500px, 100vw);
+    max-width: 100vw;
+    height: 100dvh;
+    border-left: 1px solid var(--line-strong);
+  }
+
+  .drawer-head {
+    gap: 12px;
+    padding: calc(18px + env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 14px max(18px, env(safe-area-inset-left));
+  }
+
+  .drawer-branding {
+    gap: 9px;
+  }
+
+  .brand-lockup {
+    font-size: 17px;
+  }
+
+  .drawer-head h2 {
+    font-size: 22px;
+  }
+
+  .drawer-head .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .drawer-scroll {
+    padding: 0 max(18px, env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    overscroll-behavior: contain;
+  }
+
+  .appearance-row {
+    gap: 12px;
+    padding: 14px 0 16px;
+  }
+
+  .setting-label {
+    font-size: 13.5px;
+  }
+
+  .setting-note {
+    font-size: 12.5px;
+  }
+
+  .theme-switch {
+    padding: 2px;
+  }
+
+  .theme-switch button {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .theme-switch .icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .drawer-section-head {
+    padding: 18px 0 10px;
+  }
+
+  .drawer-intro {
+    font-size: 12.5px;
+  }
+
+  .connection-card {
+    gap: 12px;
+    padding: 16px 0;
+  }
+
+  .connection-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .connection-name {
+    font-size: 15px;
+  }
+
+  .connection-mode {
+    font-size: 12px;
+  }
+
+  .masked-row {
+    gap: 5px 8px;
+    font-size: 12px;
+  }
+
+  .masked-key {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
+  .connection-message {
+    padding: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .form-field {
+    gap: 6px;
+  }
+
+  .form-field label {
+    font-size: 13px;
+  }
+
+  .form-field input,
+  .form-field select,
+  .form-field textarea {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .form-field input,
+  .form-field select {
+    height: 44px;
+  }
+
+  .form-field select {
+    padding: 0 12px;
+  }
+
+  .form-field textarea {
+    padding: 10px 12px;
+    line-height: 1.45;
+  }
+
+  .form-field .field-hint {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .local-note {
+    font-size: 12.5px;
+  }
+
+  .connection-actions {
+    gap: 8px;
+    width: 100%;
+  }
+
+  .connection-actions .btn-sm {
+    height: auto;
+    min-height: 44px;
+    flex: 1 1 92px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .remove-prompt {
+    flex-basis: 100%;
+    margin: 2px 0 0;
+    font-size: 12.5px;
+  }
+
+  .custom-provider-form {
+    gap: 12px;
+    padding: 18px 0;
+  }
+
+  .custom-provider-form h4 {
+    font-size: 16px;
+  }
+
+  .provider-choice {
+    min-height: 52px;
+    padding: 6px 2px;
+  }
+
+  .provider-choice .provider-logo {
+    width: 30px;
+    height: 30px;
+  }
+
+  .provider-choice-name {
+    font-size: 14px;
+  }
+
+  .provider-choice-add {
+    font-size: 13px;
+  }
+
+  .connection-empty {
+    font-size: 12.5px;
+  }
+
+  .drawer-footnote {
+    flex-wrap: wrap;
+    margin: 18px 0 0;
+    font-size: 12px;
+  }
+
+  /* Generic empty/error buttons stay comfortably tappable. */
+  .btn {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Phone: stack the page bar and give content more width
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 600px) {
+  html {
+    scroll-padding-top: 106px;
+  }
+
+  .sidebar-top {
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-left: max(14px, env(safe-area-inset-left));
+  }
+
+  .sidebar > .nav {
+    padding-right: max(10px, env(safe-area-inset-right));
+    padding-left: max(10px, env(safe-area-inset-left));
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
+  }
+
+  .topbar h1 {
+    font-size: 24px;
+  }
+
+  .topbar-tools {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .sync {
+    align-self: center;
+  }
+
+  .error-region {
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-left: max(14px, env(safe-area-inset-left));
+  }
+
+  .main-content {
+    padding: 18px max(14px, env(safe-area-inset-right)) calc(26px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+
+  .view {
+    gap: 18px;
+  }
+
+  .summary-strip {
+    margin-bottom: 22px;
+  }
+
+  .summary-item {
+    min-height: 64px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 11px 8px 10px 0;
+  }
+
+  .summary-item + .summary-item {
+    padding-left: 10px;
+  }
+
+  .summary-value {
+    font-size: 24px;
+  }
+
+  .summary-label {
+    font-size: 12px;
+  }
+
+  .kpi-card {
+    min-height: 104px;
+    padding: 13px;
+  }
+
+  .kpi-value {
+    font-size: 25px;
+  }
+
+  .panel-title {
+    font-size: 17.5px;
+  }
+
+  .panel-sub {
+    font-size: 12px;
+  }
+
+  .agent-row,
+  .session-panel .agent-row {
+    padding: 13px 2px;
+  }
+
+  .usage-summary {
+    flex-wrap: wrap;
+    align-items: flex-end;
+    padding: 13px 0 11px;
+  }
+
+  .usage-summary-value {
+    font-size: 25px;
+  }
+
+  .breakdown {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+  }
+
+  .breakdown-cell {
+    padding: 9px 0;
+  }
+
+  .breakdown-cell + .breakdown-cell {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .breakdown-cell:nth-child(even) {
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+  }
+
+  .breakdown-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .limit-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .limit-provider-side {
+    width: 100%;
+  }
+
+  .session-figure {
+    min-width: 64px;
+  }
+
+  .appearance-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .theme-switch {
+    display: flex;
+    width: 100%;
+  }
+
+  .theme-switch button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .drawer {
+    width: 100vw;
+    max-width: 100vw;
+    border-left: 0;
+  }
+
+  .drawer-head {
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+  }
+
+  .drawer-scroll {
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+  }
+
+  .connection-actions .btn-sm {
+    flex-basis: calc(50% - 4px);
+  }
+
+  .loading-state {
+    min-height: 210px;
+  }
+
+  .no-state {
+    min-height: 250px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Small phones (360-430px)
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 430px) {
+  html {
+    scroll-padding-top: 102px;
+  }
+
+  body {
+    font-size: 14.5px;
+  }
+
+  .sidebar-top {
+    min-height: 50px;
+    padding-top: 3px;
+    padding-bottom: 2px;
+  }
+
+  .brand-name {
+    font-size: 18px;
+  }
+
+  .topbar {
+    gap: 9px;
+    padding-top: 12px;
+    padding-bottom: 10px;
+  }
+
+  .topbar h1 {
+    font-size: 23px;
+  }
+
+  .topbar-tools {
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    gap: 7px;
+  }
+
+  .sync {
+    gap: 2px 5px;
+    font-size: 11.5px;
+  }
+
+  .sync-time {
+    font-size: 11.5px;
+  }
+
+  #refreshBtn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .main-content {
+    padding-top: 16px;
+  }
+
+  .summary-value {
+    font-size: 23px;
+  }
+
+  .summary-label {
+    font-size: 12px;
+  }
+
+  .kpi-grid {
+    gap: 8px;
+  }
+
+  .kpi-label {
+    font-size: 12px;
+  }
+
+  .kpi-meta {
+    font-size: 12px;
+  }
+
+  .panel-title {
+    font-size: 17px;
+  }
+
+  .panel-head {
+    gap: 6px 8px;
+  }
+
+  .agent-name {
+    font-size: 14px;
+  }
+
+  .agent-task {
+    font-size: 12.5px;
+  }
+
+  .agent-meta {
+    font-size: 12px;
+  }
+
+  .provider-logo {
+    width: 30px;
+    height: 30px;
+  }
+
+  .empty-state {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+
+  .no-state {
+    min-height: 230px;
+    padding: 20px 14px;
+  }
+
+  .usage-summary-value {
+    font-size: 24px;
+  }
+
+  .breakdown-label,
+  .breakdown-value {
+    font-size: 11.5px;
+  }
+
+  .model-row {
+    gap: 8px;
+  }
+
+  .model-row-name {
+    font-size: 14px;
+  }
+
+  .model-row-context {
+    font-size: 12px;
+  }
+
+  .limit-provider-grid .limit-card {
+    gap: 8px;
+  }
+
+  .connection-card {
+    gap: 10px;
+  }
+
+  .connection-actions {
+    gap: 6px;
+  }
+
+  .connection-actions .btn-sm {
+    flex-basis: 100%;
+  }
+
+  .remove-prompt {
+    margin-top: 0;
+  }
+
+  .drawer-head h2 {
+    font-size: 21px;
+  }
+
+  .drawer-head {
+    padding-top: calc(16px + env(safe-area-inset-top));
+  }
+
+  .drawer-scroll {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .drawer-footnote {
+    font-size: 12px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   5. Short landscape phones: reclaim vertical space
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 820px) and (max-height: 520px) and (orientation: landscape) {
+  html {
+    scroll-padding-top: 0;
+  }
+
+  .sidebar {
+    position: static;
+  }
+
+  .sidebar-top {
+    min-height: 44px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .brand-name {
+    font-size: 17px;
+  }
+
+  .sidebar > .nav {
+    padding-top: 2px;
+    padding-bottom: 4px;
+  }
+
+  .topbar {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+
+  .topbar h1 {
+    font-size: 22px;
+  }
+
+  .main-content {
+    padding-top: 14px;
+  }
+
+  .view {
+    gap: 14px;
+  }
+
+  .summary-strip {
+    margin-bottom: 18px;
+  }
+
+  .summary-item {
+    min-height: 54px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .summary-value {
+    font-size: 22px;
+  }
+
+  .overview-grid {
+    gap: 18px;
+  }
+
+  .panel-head {
+    min-height: 44px;
+    padding-bottom: 10px;
+  }
+
+  .empty-state {
+    padding-top: 18px;
+    padding-bottom: 18px;
+  }
+
+  .loading-state {
+    min-height: 180px;
+  }
+
+  .no-state {
+    min-height: 200px;
+    padding: 20px;
+  }
+
+  .drawer-head {
+    padding-top: calc(14px + env(safe-area-inset-top));
+  }
+
+  .drawer-scroll {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   6. Coarse pointers: guarantee 44px hit areas even above the width queries
+   -------------------------------------------------------------------------- */
+
+@media (hover: none), (pointer: coarse) {
+  .btn,
+  .icon-btn,
+  .chip,
+  .copy-btn,
+  .theme-switch button,
+  .provider-choice,
+  .nav-link,
+  .brand,
+  .skip-link,
+  .text-link,
+  .quiet-link {
+    min-height: 44px;
+  }
+
+  .icon-btn,
+  .copy-btn {
+    min-width: 44px;
+  }
+
+  .connection-actions .btn-sm,
+  .empty-state .btn,
+  .error-banner .btn {
+    min-height: 44px;
+  }
+
+  .form-field input,
+  .form-field select,
+  .form-field textarea,
+  .search-input {
+    min-height: 44px;
+  }
+
+  .btn,
+  .icon-btn,
+  .chip,
+  .copy-btn,
+  .theme-switch button,
+  .provider-choice,
+  .nav-link {
+    touch-action: manipulation;
+  }
+
+  .btn:active,
+  .icon-btn:active,
+  .chip:active,
+  .copy-btn:active,
+  .theme-switch button:active,
+  .provider-choice:active,
+  .nav-link:active {
+    background-color: var(--accent-soft);
+  }
+}

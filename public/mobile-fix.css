@@ -1,0 +1,2387 @@
+/* ==========================================================================
+   Harbor mobile + aspect-ratio fixes
+   Loaded after upgrade.css. Desktop is intentionally left alone.
+
+   Breakpoints:
+   - 980px: full-bleed chat, compact shell, slide-in conversation/session drawers
+   - 640px: phone typography, single-column forms, viewport-sized dialogs
+   - short landscape phones and reduced motion are handled at the end
+
+   Drawer hooks (any one of these works):
+   .chat-sidebar
+   .chat-sidebar.is-open / .chat-layout.is-sidebar-open
+   body.chat-sidebar-open / body.chat-drawer-open
+
+   .chat-side-panels (or .chat-session-drawer / .chat-session:has(> .chat-session-body))
+   .chat-side-panels.is-open / .chat-layout.is-session-open / .chat-layout.is-panel-open
+   body.chat-session-open / body.chat-panel-open
+
+   Optional backdrop: .chat-backdrop, .chat-scrim, .chat-drawer-backdrop,
+   .chat-sidebar-backdrop, .chat-session-backdrop, .chat-panel-backdrop
+   ========================================================================== */
+
+@media (max-width: 980px) {
+  /* ------------------------------------------------------------------------
+     1. Shared overflow guards
+     ------------------------------------------------------------------------ */
+
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100dvh;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  :where(
+    .app,
+    .main,
+    .topbar,
+    .topbar-title,
+    .topbar-tools,
+    .main-content,
+    #content,
+    .view,
+    .panel,
+    .panel-head,
+    .panel-title-wrap,
+    .panel-body,
+    .summary-strip,
+    .summary-item,
+    .overview-grid,
+    .usage-grid,
+    .usage-card,
+    .usage-summary,
+    .usage-summary-copy,
+    .breakdown,
+    .breakdown-cell,
+    .provider-bars,
+    .provider-bar-row,
+    .provider-bar-head,
+    .provider-bar-name,
+    .models-toolbar,
+    .model-controls,
+    .search-field,
+    .filter-chips,
+    .model-grid,
+    .model-groups,
+    .model-group,
+    .model-group-head,
+    .model-row,
+    .model-row-copy,
+    .limit-provider-stack,
+    .limit-provider-card,
+    .limit-provider-head,
+    .limit-provider-id,
+    .limit-provider-copy,
+    .limit-provider-side,
+    .limit-provider-grid,
+    .limit-card,
+    .limit-info,
+    .agent-list,
+    .agent-row,
+    .agent-body,
+    .agent-meta,
+    .session-group,
+    .session-panel,
+    .session-row,
+    .session-main,
+    .agent-card,
+    .agent-card-head,
+    .agent-card-copy,
+    .agent-card-title-row,
+    .agent-card-meta,
+    .agent-card-task,
+    .agent-last-block,
+    .agent-card-foot,
+    .agent-card-actions,
+    .chat-layout,
+    .chat-main,
+    .chat-head,
+    .chat-head-copy,
+    .chat-head-actions,
+    .chat-body,
+    .chat-messages,
+    .chat-msg,
+    .chat-msg-body,
+    .chat-side-panels,
+    .chat-side-panel,
+    .chat-session-body,
+    .chat-activity-row,
+    .chat-activity-copy,
+    .chat-composer,
+    .chat-composer-side,
+    .settings-page,
+    .settings-card,
+    .settings-form-grid,
+    .settings-field,
+    .settings-field-copy,
+    .settings-model-pair,
+    .connection-stack,
+    .connection-card,
+    .connection-head,
+    .connection-title-wrap,
+    .connection-form,
+    .custom-provider-form,
+    .provider-choices,
+    .form-field,
+    .drawer,
+    .drawer-head,
+    .drawer-scroll,
+    .spawn-modal,
+    .spawn-form,
+    .spawn-providers,
+    .spawn-provider,
+    .spawn-provider-copy,
+    .spawn-options,
+    .spawn-count-controls,
+    .spawn-provider-status,
+    .spawn-status-text,
+    .spawn-result-item,
+    .spawn-result-info,
+    .lock-card,
+    .lock-form,
+    .harbor-select,
+    .table-wrap,
+    .table-scroll,
+    [data-view="tree"],
+    .tree-intro,
+    .tree-host,
+    .tree-meta,
+    .tree-shell,
+    .tree-view,
+    .tree-panel,
+    .tree-toolbar,
+    .tree-legend
+  ) {
+    min-width: 0;
+  }
+
+  :where(img, svg, video, canvas) {
+    max-width: 100%;
+  }
+
+  :where(
+    .agent-name,
+    .agent-task,
+    .agent-last,
+    .agent-activity,
+    .agent-activity span,
+    .agent-card-name,
+    .agent-card-task,
+    .agent-last-text,
+    .agent-card-meta,
+    .session-title,
+    .session-meta,
+    .session-tokens,
+    .session-time,
+    .session-more,
+    .chat-title,
+    .chat-head-meta,
+    .chat-live,
+    .chat-live-text,
+    .chat-msg-body,
+    .chat-text-block,
+    .chat-line,
+    .chat-link,
+    .chat-msg-empty,
+    .chat-item-title,
+    .chat-item-meta,
+    .chat-item-last,
+    .chat-activity-title,
+    .chat-activity-detail,
+    .chat-activity-time,
+    .chat-tool-name,
+    .chat-tool-input,
+    .chat-panel-empty,
+    .session-block-sub,
+    .session-metric-label,
+    .session-metric-value,
+    .session-metric-hint,
+    .session-event,
+    .session-empty,
+    .session-note,
+    .session-warning,
+    .usage-summary-value,
+    .usage-empty,
+    .usage-stat-meta,
+    .model-row-name,
+    .model-row-id,
+    .model-row-context,
+    .model-id,
+    .model-notes,
+    .connection-name,
+    .connection-mode,
+    .connection-message,
+    .masked-key,
+    .limit-label,
+    .limit-meta,
+    .limit-provider-name,
+    .limit-provider-meta,
+    .limit-checked,
+    .provider-bar-name,
+    .kpi-meta,
+    .summary-label,
+    .panel-sub,
+    .setting-note,
+    .drawer-intro,
+    .source-line-text,
+    .breakdown-value,
+    .empty-state p,
+    .no-state p,
+    .error-banner p,
+    .error-banner-copy,
+    .lock-device
+  ) {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* Tables get their own scroll area instead of widening the page. */
+  .table-wrap,
+  .table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .table-wrap table,
+  .table-scroll table {
+    width: 100%;
+    min-width: 560px;
+    border-collapse: collapse;
+  }
+
+  pre,
+  code,
+  kbd,
+  samp {
+    max-width: 100%;
+  }
+
+  /* ------------------------------------------------------------------------
+     2. Compact top bar
+     ------------------------------------------------------------------------ */
+
+  /* Tools on the first line, the page title underneath: one predictable
+     layout for every phone and tablet width instead of a squeezed row. */
+  .topbar {
+    min-height: 56px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-bottom: 10px;
+    padding-left: max(14px, env(safe-area-inset-left));
+  }
+
+  .topbar-title {
+    display: flex;
+    order: 2;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .topbar h1 {
+    min-width: 0;
+    overflow: hidden;
+    font-size: clamp(20px, 3.4vw, 26px);
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-tools {
+    display: flex;
+    order: 1;
+    width: 100%;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .sync {
+    min-width: 0;
+    max-width: min(40vw, 300px);
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    margin-right: auto;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .sync-time {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-tools .btn,
+  .topbar-tools .icon-btn {
+    width: auto;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .topbar-tools .btn {
+    padding-right: 11px;
+    padding-left: 11px;
+  }
+
+  .error-region {
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-left: max(14px, env(safe-area-inset-left));
+  }
+
+  .main-content {
+    width: 100%;
+    max-width: 100%;
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-left: max(14px, env(safe-area-inset-left));
+  }
+
+  /* ------------------------------------------------------------------------
+     3. Full-bleed chat that fills the space below the shell header
+     ------------------------------------------------------------------------ */
+
+  body:has(.chat-layout) {
+    overflow: hidden;
+  }
+
+  .app:has(.chat-layout) {
+    display: flex;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .app:has(.chat-layout) .sidebar {
+    flex: 0 0 auto;
+  }
+
+  .app:has(.chat-layout) .main {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .app:has(.chat-layout) .main-content {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .app:has(.chat-layout) #content,
+  .view[data-view="chat"] {
+    display: flex;
+    width: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+
+  /* The view animation leaves a transform behind, which would turn fixed
+     drawers into absolutely positioned panels and clip them. */
+  .view[data-view="chat"] {
+    animation: none;
+    transform: none;
+  }
+
+  .chat-layout {
+    position: relative;
+    z-index: auto;
+    display: flex;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+  }
+
+  .chat-main {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .topbar .chat-head {
+    order: 0;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+    width: auto;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  /* Inside the new top bar, the conversation title block sits next to the
+     page title on wider phones and keeps its actions aligned to the right. */
+  .topbar .chat-title {
+    min-width: 0;
+    overflow: hidden;
+    margin: 0;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-head-copy {
+    flex: 1 1 240px;
+  }
+
+  .chat-title {
+    font-size: 17px;
+    line-height: 1.3;
+  }
+
+  .chat-head-meta {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 11px;
+  }
+
+  .chat-head-meta > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .topbar .chat-head-meta {
+    display: none;
+  }
+
+  /* Conversation tools ride next to the page title; on narrow phones they
+     drop below it on their own once there is no room left. */
+  .topbar .chat-head-actions {
+    display: flex;
+    order: 3;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .topbar .chat-head-actions .btn {
+    min-width: 40px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .chat-model-bar {
+    flex: 0 0 auto;
+    padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+    overflow: visible;
+  }
+
+  .chat-picker,
+  .chat-switch {
+    height: 44px;
+    max-width: 100%;
+  }
+
+  .chat-picker-select,
+  .chat-switch-select,
+  .chat-model-effort {
+    height: 44px;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  .chat-model-new {
+    min-height: 44px;
+  }
+
+  /* Upcoming compact rows still wrap on tablets/phones instead of widening
+     the chat surface. Touch targets stay at 44px below. */
+  .chat-new-pickers {
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .chat-new-pickers > .chat-picker {
+    width: 100%;
+    max-width: 100%;
+    flex: 1 1 150px;
+  }
+
+  .chat-picker-row .chat-picker,
+  .chat-new-actions .chat-picker-row .chat-picker {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .chat-picker-row .harbor-select,
+  .chat-new-actions .chat-picker-row .harbor-select {
+    max-width: 100%;
+  }
+
+  .chat-new-actions .chat-picker-row {
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .chat-composer-tools {
+    display: flex;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chat-composer-model {
+    max-width: 100%;
+  }
+
+  .chat-live {
+    flex: 0 0 auto;
+    padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+  }
+
+  .chat-live-refresh {
+    display: none;
+  }
+
+  .chat-body {
+    min-height: 0;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .chat-messages {
+    width: 100%;
+    max-height: none;
+    min-height: 0;
+    flex: 1 1 auto;
+    gap: 10px;
+    padding: 14px max(14px, env(safe-area-inset-right)) 16px max(14px, env(safe-area-inset-left));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-msg {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .chat-msg-body {
+    max-width: 100%;
+    padding: 10px 12px;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+
+  .chat-msg.is-user .chat-msg-body {
+    max-width: min(94%, 680px);
+  }
+
+  .chat-code {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-inline-code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .chat-tool-summary {
+    min-height: 44px;
+  }
+
+  .chat-tool-input {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .chat-activity-row {
+    gap: 8px;
+  }
+
+  .chat-activity-title,
+  .chat-activity-detail {
+    line-height: 1.5;
+  }
+
+  .chat-composer-wrap {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    flex: 0 0 auto;
+    padding: 10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .chat-composer {
+    gap: 8px;
+  }
+
+  .chat-input {
+    width: 100%;
+    height: auto;
+    min-height: 48px;
+    max-height: 34dvh;
+    flex: 1 1 100%;
+    padding: 11px 12px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  /* When there is room the buttons sit beside the input; on narrow phones
+     they wrap underneath it and share the full width. */
+  .chat-composer-side {
+    width: auto;
+    flex: 1 1 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .chat-composer-buttons {
+    width: auto;
+    gap: 8px;
+  }
+
+  .chat-composer-buttons .btn {
+    width: auto;
+    height: 44px;
+    min-height: 44px;
+    flex: 0 0 auto;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  .chat-composer-hint {
+    display: none;
+  }
+
+  .chat-home {
+    width: 100%;
+    max-width: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    padding: 18px max(14px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    overflow-y: auto;
+  }
+
+  .chat-home-head {
+    gap: 10px;
+  }
+
+  .chat-new-form {
+    gap: 10px;
+    padding: 14px;
+  }
+
+  /* ------------------------------------------------------------------------
+     4. Conversation list: slide-in drawer
+     ------------------------------------------------------------------------ */
+
+  .chat-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 110;
+    display: flex;
+    width: min(360px, calc(100vw - 40px));
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    flex-direction: column;
+    gap: 10px;
+    padding: calc(12px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+    overflow: hidden;
+    border: 0;
+    border-right: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    visibility: hidden;
+    transform: translateX(-102%);
+    transition: transform 220ms var(--ease), visibility 0s linear 220ms;
+    overscroll-behavior: contain;
+  }
+
+  .chat-sidebar.is-open,
+  .chat-layout.is-sidebar-open .chat-sidebar,
+  .chat-layout.is-drawer-open .chat-sidebar,
+  body.chat-sidebar-open .chat-sidebar,
+  body.chat-drawer-open .chat-sidebar,
+  body:has(.chat-sidebar.is-open) .chat-sidebar {
+    visibility: visible;
+    transform: translateX(0);
+    transition: transform 220ms var(--ease), visibility 0s linear 0s;
+  }
+
+  .chat-sidebar-head {
+    min-height: 44px;
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+
+  .chat-sidebar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .chat-sidebar-actions .btn,
+  .chat-sidebar-actions .icon-btn {
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .chat-sidebar-actions .chat-list-close {
+    display: inline-flex;
+  }
+
+  .chat-filters {
+    flex: 0 0 auto;
+    padding: 1px 0 3px;
+  }
+
+  .chat-search {
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    flex: 0 0 auto;
+    font-size: 16px;
+  }
+
+  .chat-list {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-item {
+    min-height: 56px;
+    padding: 10px;
+  }
+
+  .chat-item-title {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .chat-item-last {
+    -webkit-line-clamp: 3;
+  }
+
+  /* Optional toggle buttons. If another agent renders one, it is a 44px
+     target in the chat header without extra layout work. */
+  .chat-sidebar-toggle,
+  .chat-list-toggle,
+  .chat-conversations-toggle,
+  button.chat-session,
+  .chat-session[role="button"],
+  .chat-session-toggle {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text-2);
+    font: 12px var(--sans);
+    text-align: center;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .chat-sidebar-toggle:hover,
+  .chat-list-toggle:hover,
+  .chat-conversations-toggle:hover,
+  button.chat-session:hover,
+  .chat-session-toggle:hover {
+    border-color: var(--line-strong);
+    background: var(--panel-raised);
+    color: var(--text);
+  }
+
+  .chat-sidebar-toggle[aria-expanded="true"],
+  .chat-list-toggle[aria-expanded="true"],
+  .chat-conversations-toggle[aria-expanded="true"],
+  button.chat-session[aria-expanded="true"],
+  .chat-session-toggle[aria-expanded="true"] {
+    background: var(--panel-raised);
+    color: var(--text);
+  }
+
+  /* ------------------------------------------------------------------------
+     5. Session panel: slide-in drawer
+     ------------------------------------------------------------------------ */
+
+  :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)) {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    z-index: 110;
+    display: flex;
+    width: min(390px, calc(100vw - 32px));
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    flex-direction: column;
+    gap: 14px;
+    padding: calc(14px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) 14px;
+    overflow-y: auto;
+    border: 0;
+    border-left: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    visibility: hidden;
+    transform: translateX(102%);
+    transition: transform 220ms var(--ease), visibility 0s linear 220ms;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)).is-open,
+  .chat-layout.is-session-open :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)),
+  .chat-layout.is-panel-open :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)),
+  body.chat-session-open :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)),
+  body.chat-panel-open :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)) {
+    visibility: visible;
+    transform: translateX(0);
+    transition: transform 220ms var(--ease), visibility 0s linear 0s;
+  }
+
+  .chat-body.is-panel-hidden .chat-side-panels.is-open,
+  .chat-layout.is-session-open .chat-body.is-panel-hidden .chat-side-panels,
+  .chat-layout.is-panel-open .chat-body.is-panel-hidden .chat-side-panels {
+    display: flex;
+  }
+
+  .chat-side-panel {
+    flex: 0 0 auto;
+  }
+
+  .chat-session-panel {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .chat-session-body,
+  .session-block {
+    gap: 8px;
+  }
+
+  .session-block-head,
+  .session-metric-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 3px 8px;
+  }
+
+  .session-metric-value {
+    text-align: left;
+    white-space: normal;
+  }
+
+  .session-metric-hint,
+  .session-event,
+  .session-note,
+  .session-empty,
+  .session-warning {
+    line-height: 1.5;
+  }
+
+  .session-chip {
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .session-warning {
+    align-items: flex-start;
+  }
+
+  /* ------------------------------------------------------------------------
+     6. Backdrop + drawer states
+     ------------------------------------------------------------------------ */
+
+  .chat-backdrop,
+  .chat-scrim,
+  .chat-drawer-backdrop,
+  .chat-sidebar-backdrop,
+  .chat-session-backdrop,
+  .chat-panel-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 106;
+    display: none;
+    border: 0;
+    background: var(--scrim);
+  }
+
+  .chat-backdrop.is-open,
+  body.chat-sidebar-open .chat-backdrop,
+  body.chat-drawer-open .chat-backdrop,
+  body.chat-session-open .chat-backdrop,
+  body.chat-panel-open .chat-backdrop,
+  .chat-layout.is-sidebar-open .chat-backdrop,
+  .chat-layout.is-session-open .chat-backdrop,
+  .chat-layout.is-panel-open .chat-backdrop {
+    display: block;
+    opacity: 1;
+  }
+
+  .chat-layout::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 105;
+    background: var(--scrim);
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease), visibility 0s linear 180ms;
+  }
+
+  .chat-layout.is-sidebar-open::after,
+  .chat-layout.is-session-open::after,
+  .chat-layout.is-panel-open::after,
+  .chat-layout.is-drawer-open::after,
+  .chat-layout:has(.chat-sidebar.is-open)::after,
+  .chat-layout:has(.chat-side-panels.is-open)::after,
+  body.chat-sidebar-open .chat-layout::after,
+  body.chat-drawer-open .chat-layout::after,
+  body.chat-session-open .chat-layout::after,
+  body.chat-panel-open .chat-layout::after {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 180ms var(--ease), visibility 0s linear 0s;
+  }
+
+  /* If the app already renders a real backdrop, do not stack a second scrim. */
+  body:has(.chat-backdrop, .chat-scrim, .chat-drawer-backdrop, .chat-sidebar-backdrop, .chat-session-backdrop, .chat-panel-backdrop) .chat-layout::after {
+    display: none;
+  }
+
+  /* ------------------------------------------------------------------------
+     7. Settings, connections, and form controls
+     ------------------------------------------------------------------------ */
+
+  .settings-page {
+    width: 100%;
+    max-width: 100%;
+    gap: 14px;
+  }
+
+  .settings-card {
+    padding: 16px;
+  }
+
+  .settings-field {
+    gap: 8px;
+  }
+
+  .settings-input,
+  .settings-select {
+    width: 100%;
+    max-width: 100%;
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .settings-checkbox {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+
+  .settings-model-pair {
+    gap: 12px;
+  }
+
+  .connection-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .connection-head-side {
+    flex-wrap: wrap;
+  }
+
+  .connection-actions {
+    gap: 8px;
+    width: 100%;
+  }
+
+  .connection-actions .btn-sm,
+  .connection-actions .btn {
+    min-height: 44px;
+    height: auto;
+    flex: 1 1 120px;
+    padding: 8px 10px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .theme-switch {
+    max-width: 100%;
+  }
+
+  .theme-switch button {
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .provider-choice {
+    min-height: 52px;
+    touch-action: manipulation;
+  }
+
+  .form-field input,
+  .form-field select,
+  .form-field textarea,
+  .chat-new-title,
+  .chat-new-message,
+  .spawn-prompt,
+  .spawn-modal .settings-input,
+  .spawn-modal .settings-select,
+  .keybind-input {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .form-field textarea,
+  .chat-new-message,
+  .spawn-prompt {
+    padding: 10px 12px;
+    line-height: 1.5;
+  }
+
+  .chat-new-title {
+    height: 44px;
+  }
+
+  .keybind-row {
+    gap: 8px;
+  }
+
+  .keybind-input {
+    height: 44px;
+  }
+
+  /* ------------------------------------------------------------------------
+     8. Custom dropdowns
+     ------------------------------------------------------------------------ */
+
+  .harbor-select {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .harbor-select-trigger {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--control);
+    color: var(--text);
+    font: 14px/1.4 var(--sans);
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .harbor-select-trigger:hover,
+  .harbor-select-trigger[aria-expanded="true"] {
+    border-color: var(--text-2);
+    background: var(--panel-raised);
+  }
+
+  .harbor-select-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .harbor-select-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    left: 0;
+    z-index: 300;
+    max-width: 100%;
+    max-height: min(48dvh, 320px);
+    padding: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .harbor-select-menu[hidden] {
+    display: none;
+  }
+
+  .harbor-select-option {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-2);
+    font: 14px/1.4 var(--sans);
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .harbor-select-option:hover,
+  .harbor-select-option:focus-visible {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .harbor-select-option[aria-selected="true"],
+  .harbor-select-option.is-selected {
+    background: var(--panel-raised);
+    color: var(--text);
+  }
+
+  /* ------------------------------------------------------------------------
+     9. Dialogs and sheets
+     ------------------------------------------------------------------------ */
+
+  .drawer {
+    width: min(520px, 100vw);
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .drawer-head {
+    padding: calc(16px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 14px max(16px, env(safe-area-inset-left));
+  }
+
+  .drawer-scroll {
+    padding: 0 max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    overscroll-behavior: contain;
+  }
+
+  .spawn-layer {
+    align-items: center;
+    padding: calc(10px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    overscroll-behavior: contain;
+  }
+
+  .spawn-modal {
+    width: min(720px, 100%);
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .spawn-actions,
+  .spawn-result-actions {
+    flex-wrap: wrap;
+  }
+
+  .spawn-actions .btn,
+  .spawn-result-actions .btn {
+    min-height: 44px;
+    height: auto;
+  }
+
+  /* ------------------------------------------------------------------------
+     10. Lock screen
+     ------------------------------------------------------------------------ */
+
+  .lock-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: grid;
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    place-items: center;
+    padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    overflow-y: auto;
+    background: var(--bg);
+    color: var(--text);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lock-card {
+    width: min(100%, 400px);
+    max-height: calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 24px;
+    overflow-y: auto;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--panel);
+    overscroll-behavior: contain;
+  }
+
+  .lock-form {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .lock-form label {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+
+  .lock-form input {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--control);
+    color: var(--text);
+    font: 16px/1.4 var(--mono);
+    letter-spacing: .08em;
+  }
+
+  .lock-form button,
+  .lock-card button {
+    min-height: 44px;
+    height: auto;
+  }
+
+  .lock-device {
+    margin: 0;
+    color: var(--text-3);
+    font: 11.5px/1.5 var(--mono);
+    letter-spacing: 0;
+  }
+
+  /* ------------------------------------------------------------------------
+     11. Overview, usage, models, limits, agents, tree
+     ------------------------------------------------------------------------ */
+
+  .summary-strip {
+    width: 100%;
+    max-width: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .summary-item {
+    gap: 6px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .summary-item:first-child {
+    padding-left: 0;
+  }
+
+  .summary-value {
+    font-size: clamp(22px, 4vw, 28px);
+  }
+
+  .kpi-grid,
+  .agent-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-grid,
+  .usage-grid,
+  .agent-grid,
+  .chat-new-grid,
+  .settings-form-grid,
+  .limits-grid,
+  .limit-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agent-card {
+    padding: 14px;
+  }
+
+  .agent-card-foot {
+    align-items: flex-start;
+  }
+
+  .agent-card-actions {
+    width: 100%;
+  }
+
+  .agent-card-actions .btn {
+    min-height: 44px;
+  }
+
+  .panel-head,
+  .sessions-head,
+  .group-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 10px;
+  }
+
+  .panel-head-actions {
+    max-width: 100%;
+    margin-left: auto;
+  }
+
+  .model-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-field,
+  .search-input {
+    width: 100%;
+  }
+
+  .filter-chips {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .model-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .model-row-copy {
+    flex: 1 1 180px;
+  }
+
+  .model-row-meta {
+    max-width: 100%;
+  }
+
+  .model-row-name {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .limit-provider-head,
+  .limit-provider-side,
+  .usage-summary,
+  .breakdown {
+    flex-wrap: wrap;
+  }
+
+  .limit-provider-side {
+    max-width: 100%;
+  }
+
+  .limit-card.is-theos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-chart-panel {
+    max-width: 100%;
+    padding: 14px;
+  }
+
+  .usage-chart-wrap {
+    max-width: 100%;
+  }
+
+  .usage-chart {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .tree-host .htree {
+    height: min(64dvh, 640px);
+    min-height: 380px;
+  }
+
+  /* ------------------------------------------------------------------------
+     12. Touch targets
+     ------------------------------------------------------------------------ */
+
+  .btn,
+  .icon-btn,
+  .chip,
+  .copy-btn,
+  .theme-switch button,
+  .provider-choice,
+  .nav-link,
+  .brand,
+  .skip-link,
+  .text-link,
+  .quiet-link {
+    min-height: 44px;
+  }
+
+  .icon-btn,
+  .copy-btn {
+    min-width: 44px;
+  }
+
+  .btn,
+  .icon-btn,
+  .chip,
+  .copy-btn,
+  .theme-switch button,
+  .provider-choice,
+  .nav-link,
+  .chat-item,
+  .harbor-select-trigger,
+  .harbor-select-option {
+    touch-action: manipulation;
+  }
+}
+
+/* ==========================================================================
+   Phone: 640px and below
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .topbar {
+    min-height: 52px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: 8px;
+    padding-left: max(12px, env(safe-area-inset-left));
+  }
+
+  .topbar h1 {
+    font-size: 21px;
+  }
+
+  .topbar-tools {
+    display: flex;
+    width: auto;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .topbar-tools .btn-text,
+  .topbar-tools .install-btn .btn-text {
+    display: none;
+  }
+
+  .topbar-tools .btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  .topbar-tools .sync-time {
+    display: none;
+  }
+
+  .sync {
+    max-width: 34vw;
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .sync-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .main-content {
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+  }
+
+  .app:has(.chat-layout) .main-content {
+    padding: 0;
+  }
+
+  .topbar .chat-head-copy {
+    flex-basis: 100%;
+  }
+
+  /* On phones the conversation title is already in the chat header, so it is
+     not repeated under the page title. */
+  .topbar .chat-title {
+    display: none;
+  }
+
+  /* Phone conversation header: title + a single swipeable tools row, no meta
+     block, so the message list keeps the room instead of the chrome. */
+  .chat-head {
+    gap: 8px 10px;
+    padding: 10px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  }
+
+  .chat-head-meta {
+    display: none;
+  }
+
+  .chat-head-actions {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-head-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chat-head-actions .btn {
+    flex: 0 0 auto;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .chat-live {
+    display: none;
+  }
+
+  .chat-model-bar {
+    gap: 7px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  }
+
+  .chat-picker,
+  .chat-switch {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .chat-model-field {
+    width: auto;
+    max-width: none;
+    flex: 1 1 150px;
+  }
+
+  .chat-picker-select,
+  .chat-switch-select,
+  .chat-model-effort {
+    width: 100%;
+    max-width: none;
+    flex: 1;
+    font-size: 16px;
+  }
+
+  .chat-model-new {
+    width: auto;
+    min-width: 100px;
+    flex: 0 1 auto;
+    margin-left: 0;
+  }
+
+  .chat-live {
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+    font-size: 10.5px;
+  }
+
+  .chat-live-text {
+    -webkit-line-clamp: 1;
+  }
+
+  .chat-messages {
+    gap: 9px;
+    padding: 12px max(12px, env(safe-area-inset-right)) 14px max(12px, env(safe-area-inset-left));
+  }
+
+  .chat-msg-body {
+    padding: 10px 11px;
+    font-size: 14px;
+  }
+
+  .chat-msg.is-user .chat-msg-body {
+    max-width: 100%;
+  }
+
+  .chat-code {
+    padding: 10px;
+    font-size: 11px;
+    line-height: 1.55;
+  }
+
+  .chat-composer-wrap {
+    padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .chat-input {
+    height: 50px;
+    min-height: 50px;
+    max-height: 30dvh;
+    padding: 12px;
+    resize: vertical;
+  }
+
+  .chat-composer-side {
+    width: 100%;
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .chat-composer-buttons {
+    width: 100%;
+  }
+
+  .chat-composer-buttons .btn {
+    width: auto;
+    flex: 1 1 0;
+    min-height: 46px;
+    font-size: 13.5px;
+  }
+
+  .chat-home {
+    gap: 12px;
+    padding: 16px max(12px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+
+  .chat-home-head {
+    flex-direction: column;
+  }
+
+  /* The copy block's 280px flex-basis is a width hint on desktop; in a column
+     stack it would become 280px of empty height. */
+  .chat-home-copy {
+    flex: 0 0 auto;
+  }
+
+  .chat-home-title {
+    font-size: 20px;
+  }
+
+  .chat-home-note {
+    font-size: 12.5px;
+  }
+
+  .chat-presets {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-preset {
+    width: 100%;
+    min-height: 44px;
+    justify-content: flex-start;
+  }
+
+  .chat-new-form {
+    padding: 12px;
+  }
+
+  .chat-picker-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-new-pickers {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .chat-new-pickers > .chat-picker {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .chat-new-actions .chat-picker-row {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .chat-composer-tools {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .chat-new-actions {
+    align-items: stretch;
+  }
+
+  .chat-new-actions .btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .chat-sidebar {
+    width: min(340px, calc(100vw - 28px));
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)) {
+    width: min(360px, calc(100vw - 24px));
+    padding-left: 14px;
+  }
+
+  .settings-page-title {
+    font-size: 21px;
+  }
+
+  .settings-card {
+    padding: 14px 12px;
+  }
+
+  .settings-form-grid,
+  .settings-model-pair,
+  .chat-new-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .settings-field-label,
+  .settings-field-hint {
+    overflow-wrap: anywhere;
+  }
+
+  .settings-input,
+  .settings-select {
+    width: 100%;
+    height: 46px;
+    flex: none;
+    font-size: 16px;
+  }
+
+  .appearance-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .theme-switch {
+    display: flex;
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .theme-switch button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .connection-actions .btn-sm,
+  .connection-actions .btn {
+    flex-basis: 100%;
+  }
+
+  .connection-head-side {
+    width: 100%;
+  }
+
+  .provider-choice {
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .keybind-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .keybind-input {
+    width: 100%;
+    height: 46px;
+    font-size: 14px;
+  }
+
+  .keybind-actions {
+    flex-direction: column;
+  }
+
+  .keybind-actions .btn {
+    width: 100%;
+  }
+
+  .custom-provider-form {
+    gap: 11px;
+    padding: 14px 0;
+  }
+
+  .form-field input,
+  .form-field select,
+  .form-field textarea {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  .drawer {
+    width: 100%;
+    max-width: 100%;
+    border-left: 0;
+  }
+
+  .drawer-head {
+    padding: calc(14px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
+  }
+
+  .drawer-head h2 {
+    font-size: 21px;
+  }
+
+  .drawer-scroll {
+    padding: 0 max(14px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+
+  .spawn-layer {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .spawn-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - env(safe-area-inset-top));
+    padding: calc(14px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .spawn-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-bottom: 10px;
+    background: var(--panel);
+  }
+
+  .spawn-title {
+    font-size: 18px;
+  }
+
+  .spawn-providers,
+  .spawn-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .spawn-count-field {
+    grid-column: auto;
+  }
+
+  .spawn-count-controls {
+    width: 100%;
+  }
+
+  .spawn-modal .spawn-count-controls .settings-input {
+    width: 68px;
+    flex: none;
+  }
+
+  .spawn-options .spawn-field {
+    padding: 10px;
+  }
+
+  .spawn-modal .settings-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .spawn-actions,
+  .spawn-result-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    justify-content: stretch;
+    gap: 8px;
+    padding-top: 10px;
+    padding-bottom: max(2px, env(safe-area-inset-bottom));
+    background: var(--panel);
+  }
+
+  .spawn-actions .btn,
+  .spawn-result-actions .btn {
+    min-height: 46px;
+    flex: 1 1 130px;
+  }
+
+  .spawn-result-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .spawn-result-title {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .harbor-select-trigger {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  .harbor-select-option {
+    min-height: 48px;
+    font-size: 15px;
+  }
+
+  .harbor-select-menu {
+    max-height: min(52dvh, 380px);
+  }
+
+  .lock-screen {
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+
+  .lock-card {
+    width: 100%;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 18px 14px;
+    border-radius: 10px;
+  }
+
+  .lock-form input {
+    min-height: 50px;
+  }
+
+  .summary-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-bottom: 20px;
+  }
+
+  .summary-item {
+    min-height: 62px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 8px 9px 0;
+  }
+
+  .summary-item + .summary-item {
+    padding-left: 9px;
+  }
+
+  .summary-value {
+    font-size: 23px;
+  }
+
+  .kpi-grid,
+  .agent-summary {
+    gap: 8px;
+  }
+
+  .kpi-card {
+    min-height: 100px;
+    padding: 12px;
+  }
+
+  .kpi-value {
+    font-size: 24px;
+  }
+
+  .overview-grid,
+  .usage-grid,
+  .agent-grid,
+  .limits-grid,
+  .limit-provider-grid {
+    gap: 16px;
+  }
+
+  .agent-card-actions .btn,
+  .agent-card-actions .agent-link {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .panel-head {
+    align-items: flex-start;
+    padding-bottom: 10px;
+  }
+
+  .panel-head-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .panel-head-actions .btn,
+  .panel-head-actions .text-link {
+    min-height: 44px;
+  }
+
+  .models-toolbar {
+    padding-bottom: 14px;
+  }
+
+  .filter-chips {
+    flex-wrap: nowrap;
+    padding-bottom: 3px;
+  }
+
+  .model-row {
+    gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  /* Large stat cards stay two-up so the list below them is not pushed down;
+     tiny ones (three-figure token counts) would clip, so they stack. */
+  .kpi-grid,
+  .agent-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .model-row-name {
+    font-size: 14px;
+  }
+
+  .model-row-meta {
+    width: 100%;
+    padding-top: 2px;
+  }
+
+  .model-row-context {
+    display: none;
+  }
+
+  .limit-provider-head {
+    align-items: flex-start;
+  }
+
+  .limit-provider-side {
+    width: 100%;
+  }
+
+  .usage-summary {
+    gap: 8px;
+  }
+
+  .usage-summary-value {
+    font-size: 24px;
+  }
+
+  .usage-chart-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .usage-stat:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .usage-stat:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .usage-stat-meta {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .usage-chart {
+    min-width: 0;
+  }
+
+  .usage-chart-wrap {
+    overflow-x: visible;
+  }
+
+  .usage-breakdown-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 8px;
+  }
+
+  .usage-breakdown-track {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .usage-breakdown-name {
+    overflow-wrap: anywhere;
+  }
+
+  .usage-breakdown-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .breakdown {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tree-host .htree {
+    height: min(68dvh, 620px);
+    min-height: 340px;
+  }
+
+  .table-wrap,
+  .table-scroll {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+}
+
+/* ==========================================================================
+   Short landscape phones: keep the header, composer, and dialogs usable
+   ========================================================================== */
+
+@media (max-width: 980px) and (max-height: 540px) and (orientation: landscape) {
+  .app:has(.chat-layout) .sidebar-top {
+    min-height: 40px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .app:has(.chat-layout) .brand {
+    min-height: 40px;
+  }
+
+  .app:has(.chat-layout) .sidebar > .nav {
+    gap: 3px;
+    padding-top: 2px;
+    padding-bottom: 3px;
+  }
+
+  .app:has(.chat-layout) .sidebar > .nav .nav-link {
+    width: 38px;
+    height: 36px;
+    min-height: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .app:has(.chat-layout) .sidebar > .nav .nav-link > span:not(.icon):not(.nav-tick) {
+    display: none;
+  }
+
+  .app:has(.chat-layout) .sidebar > .nav .nav-tick {
+    display: none;
+  }
+
+  .app:has(.chat-layout) .topbar {
+    min-height: 42px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .app:has(.chat-layout) .topbar h1 {
+    font-size: 18px;
+  }
+
+  .app:has(.chat-layout) .topbar-tools .btn,
+  .app:has(.chat-layout) .topbar-tools .icon-btn {
+    height: 40px;
+    min-height: 40px;
+  }
+
+  .app:has(.chat-layout) .sync {
+    display: none;
+  }
+
+  .topbar .chat-head-actions .btn {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+
+  .chat-model-bar {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .chat-live {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .chat-live-text {
+    -webkit-line-clamp: 1;
+  }
+
+  .chat-messages {
+    gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .chat-composer-wrap {
+    padding-top: 6px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+
+  .chat-input {
+    height: auto;
+    min-height: 44px;
+    max-height: 26dvh;
+    padding: 9px 11px;
+  }
+
+  .chat-composer-side {
+    width: auto;
+    flex: 1 1 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .chat-composer-buttons {
+    width: auto;
+  }
+
+  .chat-composer-buttons .btn {
+    flex: 0 0 auto;
+    min-height: 42px;
+    height: 42px;
+  }
+
+  .chat-sidebar,
+  :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)) {
+    width: min(320px, calc(100vw - 32px));
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .spawn-layer {
+    align-items: center;
+    padding: 6px;
+  }
+
+  .spawn-modal {
+    max-height: calc(100dvh - 12px);
+    padding: 12px 14px;
+    border-radius: 12px;
+  }
+
+  .spawn-head {
+    position: static;
+    padding-bottom: 8px;
+  }
+
+  .spawn-prompt {
+    min-height: 62px;
+  }
+
+  .lock-screen {
+    padding: 8px;
+  }
+
+  .lock-card {
+    max-height: calc(100dvh - 16px);
+    padding: 14px 16px;
+  }
+
+  .lock-form {
+    gap: 9px;
+  }
+}
+
+/* ==========================================================================
+   Motion preferences
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-sidebar,
+  :is(.chat-side-panels, .chat-session-drawer, .chat-session:has(> .chat-session-body)),
+  .chat-backdrop,
+  .chat-scrim,
+  .chat-drawer-backdrop,
+  .chat-sidebar-backdrop,
+  .chat-session-backdrop,
+  .chat-panel-backdrop,
+  .chat-layout::after {
+    transition: none;
+  }
+
+  .harbor-select-menu {
+    animation: none;
+  }
+}

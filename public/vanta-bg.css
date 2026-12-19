@@ -1,0 +1,72 @@
+/* Harbor background — static dot field behind the Vanta.js canvas.
+ *
+ * Stacking contract:
+ *   #vantaBg is the first child of <body>, fixed, z-index 0, pointer-events none.
+ *   .app is lifted into its own stacking context at z-index 1 so every part of the
+ *   page (text, cards, controls) paints above the background layers. Widgets and
+ *   overlays outside .app use z-index 60 or higher. Do not lower .app or the layers.
+ *
+ * The layer is painted by the body background (#080808) underneath; the canvas clears
+ * transparent so the CSS dot field shows through until the first WebGL frame.
+ */
+
+#vantaBg.vanta-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: transparent;
+  contain: strict;
+}
+
+/* The whole app shell stays above both fixed background layers (#vantaBg,
+   #audioBg). The canvases still show through transparent areas behind it. */
+body > .app {
+  position: relative;
+  z-index: 1;
+}
+
+#vantaBg .vanta-bg-fallback {
+  position: absolute;
+  inset: 0;
+  background-color: transparent;
+  background-image: radial-gradient(circle at center, var(--vanta-fallback-dot, rgba(255, 255, 255, 0.34)) 0, var(--vanta-fallback-dot, rgba(255, 255, 255, 0.34)) 0.9px, transparent 1.2px);
+  background-size: 26px 26px;
+  background-position: 0 0;
+  background-repeat: repeat;
+  opacity: 1;
+  transition: opacity 140ms ease-out;
+}
+
+#vantaBg[data-theme="light"] .vanta-bg-fallback {
+  --vanta-fallback-dot: rgba(0, 0, 0, 0.2);
+}
+
+/* A live canvas replaces the static field; keep a faint dot layer underneath so early
+   frames or a context loss never show a bare background. */
+#vantaBg.is-running .vanta-bg-fallback {
+  opacity: 0.35;
+}
+
+#vantaBg canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #vantaBg .vanta-bg-fallback {
+    transition: none;
+  }
+}
+
+/* Phones: slightly denser dots so the field reads at 390px. */
+@media (max-width: 599px) {
+  #vantaBg .vanta-bg-fallback {
+    background-size: 22px 22px;
+  }
+}

@@ -1,0 +1,24 @@
+# Personal runtime state and secrets (PIN hash, connections, caches, logs)
+data/*
+!data/.gitkeep
+
+# Environment files
+.env
+.env.*
+*.env
+*.env.*
+*.local
+
+# Logs and temporary files
+*.log
+*.tmp
+*.pid
+
+# Dependencies and local tool downloads
+node_modules/
+tools/cloudflared.exe
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini

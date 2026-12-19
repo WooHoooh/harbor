@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-theme-name="midnight" class="harbor-locked">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#080808">
+  <meta name="description" content="Harbor is a local dashboard for coding-agent sessions, provider usage, models, and rate limits.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Harbor">
+  <title>Harbor</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="harbor-mark.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/pwa-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="tree.css">
+  <link rel="stylesheet" href="upgrade.css">
+  <link rel="stylesheet" href="custom-select.css">
+  <link rel="stylesheet" href="redesign.css">
+  <link rel="stylesheet" href="mobile-fix.css">
+  <link rel="stylesheet" href="vanta-bg.css">
+  <link rel="stylesheet" href="audio-bg.css">
+  <link rel="stylesheet" href="lock.css">
+  <link rel="stylesheet" href="ui-refresh.css">
+  <link rel="stylesheet" href="overview-analytics.css">
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="polish.css">
+  <link rel="stylesheet" href="chat.css">
+  <script src="vendor/three.min.js" defer></script>
+  <script src="vendor/vanta.dots.min.js" defer></script>
+  <script src="icons.js" defer></script>
+  <script src="tree.js" defer></script>
+  <script src="vanta-bg.js" defer></script>
+  <script src="audio-bg.js" defer></script>
+  <script src="custom-select.js" defer></script>
+  <script src="lock.js" defer></script>
+  <script src="typing-guard.js" defer></script>
+  <script src="usage-chart-line.js" defer></script>
+  <script src="overview-analytics.js" defer></script>
+  <script src="chat-markdown.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <a class="brand" href="#overview" data-section="overview" aria-label="Harbor, Dashboard" title="Harbor">
+          <img class="brand-mark" src="harbor-mark.svg" width="32" height="32" alt="">
+          <span class="brand-copy">
+            <span class="brand-name">Harbor</span>
+          </span>
+        </a>
+        <button class="icon-btn sidebar-collapse" id="sidebarToggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar">
+          <span class="icon" data-icon="sidebar" aria-hidden="true"></span>
+        </button>
+        <button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="primaryNav">
+          <span class="icon" data-icon="menu" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <nav class="nav" id="primaryNav" aria-label="Primary navigation">
+        <a class="nav-link" href="#overview" data-section="overview" aria-current="page" title="Dashboard">
+          <span class="icon" data-icon="overview" aria-hidden="true"></span>
+          <span>Dashboard</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <a class="nav-link" href="#tree" data-section="tree" title="Tree">
+          <span class="icon" data-icon="tree" aria-hidden="true"></span>
+          <span>Tree</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <a class="nav-link" href="#agents" data-section="agents" title="Agents">
+          <span class="icon" data-icon="agents" aria-hidden="true"></span>
+          <span>Agents</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <a class="nav-link" href="#chat" data-section="chat" title="Chat">
+          <span class="icon" data-icon="chat" aria-hidden="true"></span>
+          <span>Chat</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <a class="nav-link" href="#usage" data-section="usage" title="Usage">
+          <span class="icon" data-icon="usage" aria-hidden="true"></span>
+          <span>Usage</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <a class="nav-link" href="#models" data-section="models" title="Models">
+          <span class="icon" data-icon="models" aria-hidden="true"></span>
+          <span>Models</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <a class="nav-link" href="#limits" data-section="limits" title="Limits">
+          <span class="icon" data-icon="limits" aria-hidden="true"></span>
+          <span>Limits</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+        <span class="nav-spacer" aria-hidden="true"></span>
+        <div class="nav-rule" aria-hidden="true"></div>
+        <a class="nav-link nav-settings" href="#settings" data-section="settings" id="navSettings" title="Settings">
+          <span class="icon" data-icon="settings" aria-hidden="true"></span>
+          <span>Settings</span>
+          <span class="nav-tick" aria-hidden="true"></span>
+        </a>
+      </nav>
+    </aside>
+    <button class="nav-backdrop" id="navBackdrop" type="button" tabindex="-1" aria-label="Close navigation"></button>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="pageTitle">Dashboard</h1>
+        </div>
+        <div class="topbar-tools">
+          <div class="sync" id="syncState">
+            <span class="status-dot is-idle" id="liveDot" aria-hidden="true"></span>
+            <span class="sync-label" id="liveLabel">Loading</span>
+            <span class="sync-time">updated <time id="generatedTime">-</time></span>
+          </div>
+          <button class="btn btn-quiet install-btn" id="installBtn" type="button" hidden>
+            <span class="icon" data-icon="download" aria-hidden="true"></span>
+            <span class="btn-text">Install</span>
+          </button>
+          <button class="btn btn-quiet chat-rail-topbar-toggle" id="chatRailToggle" type="button" aria-controls="chatSidebar" aria-expanded="true" aria-label="Hide chats" title="Hide chats" hidden>
+            <span class="icon" data-icon="sidebar" aria-hidden="true"></span>
+            <span class="btn-text">Hide chats</span>
+          </button>
+          <button class="btn btn-quiet" id="refreshBtn" type="button" aria-label="Refresh">
+            <span class="icon" data-icon="refresh" aria-hidden="true"></span>
+            <span class="btn-text">Refresh</span>
+          </button>
+          <button class="icon-btn" type="button" data-open-settings aria-label="Open settings" title="Settings">
+            <span class="icon" data-icon="settings" aria-hidden="true"></span>
+          </button>
+        </div>
+      </header>
+
+      <div class="error-region" id="errorRegion" aria-live="assertive"></div>
+
+      <main class="main-content" id="main" tabindex="-1">
+        <div id="content"></div>
+      </main>
+    </div>
+  </div>
+
+  <template id="settingsTemplate">
+    <section class="appearance-row" aria-labelledby="sidebarLabel">
+      <div>
+        <p class="setting-label" id="sidebarLabel">Sidebar</p>
+        <p class="setting-note">On desktop, fold the sidebar to a slim icon rail. Also available from the sidebar button or the sidebar keybind.</p>
+      </div>
+      <div class="theme-switch" role="group" aria-label="Sidebar state">
+        <button type="button" data-sidebar-choice="expanded" aria-pressed="true">Expanded</button>
+        <button type="button" data-sidebar-choice="collapsed" aria-pressed="false">Minimal</button>
+      </div>
+    </section>
+
+    <section class="settings-card" aria-labelledby="connectionsTitle">
+      <div class="drawer-section-head">
+        <h3 class="setting-label" id="connectionsTitle">Connections</h3>
+        <p class="drawer-intro">Provider credentials stay on the local server. OpenCode runs locally without an AI API key; add one only for OpenCode GO. OpenCode is not used by + Agents.</p>
+      </div>
+      <div id="connectionsBody" class="connection-stack"></div>
+    </section>
+
+    <section class="settings-card add-provider-section" aria-labelledby="addProviderTitle">
+      <div class="drawer-section-head">
+        <h3 class="setting-label" id="addProviderTitle">Add provider</h3>
+      </div>
+      <div id="providerChoices" class="provider-choices"></div>
+      <form id="customProviderForm" class="custom-provider-form">
+        <h4>Custom provider</h4>
+        <div class="form-field"><label for="customProviderName">Name</label><input id="customProviderName" name="name" autocomplete="off" required placeholder="Provider name…"></div>
+        <div class="form-field"><label for="customProviderMode">Connection type</label><select id="customProviderMode" name="mode"><option value="apiKey">API key</option><option value="local">Local</option></select></div>
+        <div class="form-field"><label for="customProviderUrl">Base URL</label><input id="customProviderUrl" name="baseUrl" type="url" autocomplete="url" placeholder="https://example.com…"></div>
+        <div class="form-field" id="customProviderKeyField"><label for="customProviderKey">API key</label><input id="customProviderKey" name="apiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste a key…"></div>
+        <p id="customProviderMessage" class="connection-message" role="status" aria-live="polite" hidden></p>
+        <button class="btn btn-sm" id="customProviderSubmit" type="submit">Add custom provider</button>
+      </form>
+    </section>
+
+    <section class="settings-card settings-security" aria-labelledby="securityTitle">
+      <div class="drawer-section-head">
+        <h3 class="setting-label" id="securityTitle">Security</h3>
+        <p class="drawer-intro">PIN lock for this server. This browser has its own generated device ID (UDID).</p>
+      </div>
+      <div id="securityBody" class="security-body"></div>
+    </section>
+
+    <p class="drawer-footnote settings-footnote"><span class="status-dot is-local" aria-hidden="true"></span> Local files and vendored assets only. This page makes no external requests.</p>
+  </template>
+
+  <aside class="music-widget" id="musicWidget" aria-label="Now playing" data-state="idle">
+    <div class="music-widget-head" id="musicDragHandle" title="Drag to move">
+      <span class="music-widget-kicker">
+        <span class="music-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span id="musicKicker">Music</span>
+      </span>
+      <span class="music-widget-grip" aria-hidden="true"></span>
+      <button class="music-widget-collapse" id="musicCollapse" type="button" aria-label="Minimize music widget" aria-expanded="true" title="Minimize music widget">
+        <span class="icon" data-icon="chevronDown" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="music-widget-body" id="musicBody">
+      <div class="music-art" id="musicArt" aria-hidden="true">
+        <span class="icon" data-icon="music"></span>
+        <img class="music-art-img" id="musicArtImg" alt="" decoding="async" hidden>
+      </div>
+      <div class="music-info">
+        <div class="music-title" id="musicTitle">Nothing playing</div>
+        <div class="music-artist" id="musicArtist">Start music in Helium or another app.</div>
+        <div class="music-progress" role="progressbar" aria-label="Track progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="musicProgress">
+          <span class="music-progress-fill" id="musicProgressFill"></span>
+        </div>
+        <div class="music-times"><span id="musicPosition">0:00</span><span id="musicDuration">0:00</span></div>
+      </div>
+    </div>
+    <div class="music-widget-controls" id="musicControls">
+      <button class="music-ctrl" id="musicPrev" type="button" data-media-action="previous" aria-label="Previous track" title="Previous track" disabled>
+        <span class="icon" data-icon="skipBack" aria-hidden="true"></span>
+      </button>
+      <button class="music-ctrl music-play" id="musicPlay" type="button" data-media-action="playpause" aria-label="Play or pause" title="Play or pause" disabled>
+        <span class="icon" data-icon="play" aria-hidden="true"></span>
+      </button>
+      <button class="music-ctrl" id="musicNext" type="button" data-media-action="next" aria-label="Next track" title="Next track" disabled>
+        <span class="icon" data-icon="skipForward" aria-hidden="true"></span>
+      </button>
+      <span class="music-app-label" id="musicAppLabel"></span>
+    </div>
+  </aside>
+
+  <div class="sr-only" id="announcer" role="status" aria-live="polite"></div>
+</body>
+</html>

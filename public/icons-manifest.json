@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-17T02:45:11.550Z",
+  "iconDirectory": "/icons/",
+  "fileCount": 23,
+  "catalogCoverage": {
+    "providers": 5,
+    "models": 29,
+    "unresolved": 0
+  },
+  "format": {
+    "monochrome": "All shapes resolve to currentColor so Harbor can render them inline or as CSS masks.",
+    "transparent": "Every SVG has a transparent canvas. No full-canvas background rect is present.",
+    "safe": "No scripts, event handlers, external references, embedded images, or style blocks."
+  },
+  "sources": {
+    "lobehub-icons": {
+      "name": "LobeHub Icons (static SVG package)",
+      "version": "1.107.0",
+      "url": "https://github.com/lobehub/lobe-icons",
+      "packageUrl": "https://www.npmjs.com/package/@lobehub/icons-static-svg",
+      "license": "MIT",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    "simple-icons": {
+      "name": "Simple Icons",
+      "version": "16.41.0",
+      "url": "https://simpleicons.org",
+      "packageUrl": "https://www.npmjs.com/package/simple-icons",
+      "license": "CC0-1.0",
+      "attribution": "Simple Icons Collaborators. Brand marks remain trademarks of their respective owners."
+    },
+    "freebuff-brand": {
+      "name": "Freebuff official brand",
+      "url": "https://freebuff.com",
+      "sourceUrl": "https://freebuff.com/brand/freebuff-mark.png",
+      "license": "Freebuff brand mark, used for provider identification.",
+      "attribution": "Simplified F mark vectorized from Freebuff's official square brand mark."
+    },
+    "recursive-brand": {
+      "name": "Recursive official brand",
+      "url": "https://recursive.com",
+      "sourceUrl": "https://recursive.com",
+      "license": "Recursive brand mark, used for model-family identification.",
+      "attribution": "Mark extracted from Recursive's official inline lockup."
+    },
+    "subq-brand": {
+      "name": "SubQ official brand",
+      "url": "https://subq.ai",
+      "sourceUrl": "https://subq.ai/site/brand/symbol-color.svg",
+      "license": "SubQ brand mark, used for model-family identification.",
+      "attribution": "Official SubQ symbol with colours reduced to currentColor."
+    },
+    "harbor-generated": {
+      "name": "Harbor generated marks",
+      "url": null,
+      "sourceUrl": null,
+      "license": "Same license as the Harbor project.",
+      "attribution": "Generated for Harbor for models without a published official mark."
+    }
+  },
+  "icons": [
+    {
+      "slug": "deepseek",
+      "path": "/icons/deepseek.svg",
+      "kind": "model-family",
+      "label": "DeepSeek",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/deepseek.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "openai",
+      "path": "/icons/openai.svg",
+      "kind": "model-family",
+      "label": "OpenAI / GPT",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/openai.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "claude",
+      "path": "/icons/claude.svg",
+      "kind": "model-family",
+      "label": "Claude / Anthropic",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/claude.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "codex",
+      "path": "/icons/codex.svg",
+      "kind": "model-family",
+      "label": "Codex",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/codex.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "copilot",
+      "path": "/icons/copilot.svg",
+      "kind": "provider",
+      "label": "GitHub Copilot",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/githubcopilot.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "opencode",
+      "path": "/icons/opencode.svg",
+      "kind": "provider",
+      "label": "OpenCode",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/opencode.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "deepai",
+      "path": "/icons/deepai.svg",
+      "kind": "provider",
+      "label": "DeepAI",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/deepai.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "freebuff",
+      "path": "/icons/freebuff.svg",
+      "kind": "provider",
+      "label": "Freebuff",
+      "sourceId": "freebuff-brand",
+      "sourceUrl": "https://freebuff.com/brand/freebuff-mark.png",
+      "attribution": "Simplified F mark vectorized from Freebuff's official square brand mark."
+    },
+    {
+      "slug": "qwen",
+      "path": "/icons/qwen.svg",
+      "kind": "model-family",
+      "label": "Qwen",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/qwen.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "zhipu",
+      "path": "/icons/zhipu.svg",
+      "kind": "model-family",
+      "label": "GLM / Zhipu",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/zhipu.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "minimax",
+      "path": "/icons/minimax.svg",
+      "kind": "model-family",
+      "label": "MiniMax",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/minimax.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "nvidia",
+      "path": "/icons/nvidia.svg",
+      "kind": "model-family",
+      "label": "NVIDIA Nemotron",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/nvidia.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "xiaomimimo",
+      "path": "/icons/xiaomimimo.svg",
+      "kind": "model-family",
+      "label": "Xiaomi MiMo",
+      "sourceId": "simple-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/xiaomi.svg",
+      "attribution": "Mi glyph extracted from Simple Icons' Xiaomi mark; Xiaomi and MiMo remain Xiaomi trademarks."
+    },
+    {
+      "slug": "muse",
+      "path": "/icons/muse.svg",
+      "kind": "model-family",
+      "label": "Muse (Meta)",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/muse.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "spark",
+      "path": "/icons/spark.svg",
+      "kind": "model-family",
+      "label": "Spark",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/spark.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "hunyuan",
+      "path": "/icons/hunyuan.svg",
+      "kind": "model-family",
+      "label": "Hunyuan / HY4",
+      "sourceId": "lobehub-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/hunyuan.svg",
+      "attribution": "LobeHub Icons. All brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "amazon",
+      "path": "/icons/amazon.svg",
+      "kind": "model-family",
+      "label": "Amazon Ergo",
+      "sourceId": "simple-icons",
+      "sourceUrl": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/amazon.svg",
+      "attribution": "Simple Icons Collaborators. Brand marks remain trademarks of their respective owners."
+    },
+    {
+      "slug": "subq",
+      "path": "/icons/subq.svg",
+      "kind": "model-family",
+      "label": "SubQ",
+      "sourceId": "subq-brand",
+      "sourceUrl": "https://subq.ai/site/brand/symbol-color.svg",
+      "attribution": "Official SubQ symbol with colours reduced to currentColor."
+    },
+    {
+      "slug": "flint",
+      "path": "/icons/flint.svg",
+      "kind": "model-family",
+      "label": "Flint (Recursive)",
+      "sourceId": "recursive-brand",
+      "sourceUrl": "https://recursive.com",
+      "attribution": "Mark extracted from Recursive's official inline lockup."
+    },
+    {
+      "slug": "big-pickle",
+      "path": "/icons/big-pickle.svg",
+      "kind": "model-family",
+      "label": "Big Pickle",
+      "sourceId": "harbor-generated",
+      "sourceUrl": null,
+      "attribution": "Generated for Harbor for models without a published official mark."
+    },
+    {
+      "slug": "iceman",
+      "path": "/icons/iceman.svg",
+      "kind": "model-family",
+      "label": "Iceman",
+      "sourceId": "harbor-generated",
+      "sourceUrl": null,
+      "attribution": "Generated for Harbor for models without a published official mark."
+    },
+    {
+      "slug": "tidepool",
+      "path": "/icons/tidepool.svg",
+      "kind": "model-family",
+      "label": "Tidepool",
+      "sourceId": "harbor-generated",
+      "sourceUrl": null,
+      "attribution": "Generated for Harbor for models without a published official mark."
+    },
+    {
+      "slug": "fallback",
+      "path": "/icons/fallback.svg",
+      "kind": "fallback",
+      "label": "Harbor fallback",
+      "sourceId": "harbor-generated",
+      "sourceUrl": null,
+      "attribution": "Generated for Harbor for models without a published official mark."
+    }
+  ]
+}

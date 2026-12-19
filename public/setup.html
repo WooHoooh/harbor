@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080808">
+  <meta name="description" content="Set up Harbor: create your PIN and choose whether Harbor starts with Windows.">
+  <title>Set up Harbor</title>
+  <link rel="icon" type="image/svg+xml" href="harbor-mark.svg">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="setup.css">
+  <script src="setup.js" defer></script>
+</head>
+<body>
+  <main class="setup-shell">
+    <section class="setup-card" aria-labelledby="setupHeading">
+      <div class="setup-brand">
+        <img class="setup-mark" src="harbor-mark.svg" width="28" height="28" alt="" draggable="false">
+        <span class="setup-brand-name">Harbor</span>
+      </div>
+
+      <div class="setup-view" id="loadingView">
+        <div class="setup-intro">
+          <h1 class="setup-title" id="setupHeading">Set up Harbor</h1>
+          <p class="setup-subtitle" id="loadingText">Checking this installation…</p>
+        </div>
+      </div>
+
+      <div class="setup-view" id="formView" hidden>
+        <div class="setup-intro">
+          <h1 class="setup-title">Set up Harbor</h1>
+          <p class="setup-subtitle">Create a PIN for this Harbor installation. You use it to unlock the dashboard in this browser and on devices you approve.</p>
+        </div>
+        <form class="setup-form" id="setupForm" novalidate>
+          <div class="setup-field">
+            <label class="setup-label" for="setupPin">New PIN</label>
+            <input class="setup-input" id="setupPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" minlength="4" maxlength="8" placeholder="4 to 8 digits" required spellcheck="false" autocapitalize="off" autocorrect="off">
+            <p class="setup-hint">Use 4 to 8 digits.</p>
+          </div>
+          <div class="setup-field">
+            <label class="setup-label" for="setupConfirm">Confirm PIN</label>
+            <input class="setup-input" id="setupConfirm" name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" minlength="4" maxlength="8" placeholder="Repeat the PIN" required spellcheck="false" autocapitalize="off" autocorrect="off">
+          </div>
+          <div class="setup-option" id="startupOption">
+            <label class="setup-check" for="setupStartup">
+              <input class="setup-checkbox" id="setupStartup" type="checkbox" name="startWithWindows">
+              <span class="setup-check-text">
+                <span class="setup-check-title">Start Harbor when I sign in to Windows</span>
+                <span class="setup-check-note">Windows asks for administrator permission. Harbor adds one startup entry on this computer and runs without a console window. Logs go to <code>data\startup.log</code>.</span>
+              </span>
+            </label>
+          </div>
+          <p class="setup-note">Your PIN is stored as a salted hash in the Harbor folder on this computer. Choose 4 to 8 digits.</p>
+          <p class="setup-error" id="setupError" role="alert" aria-live="assertive"></p>
+          <button class="setup-submit" id="setupSubmit" type="submit">Finish setup</button>
+        </form>
+      </div>
+
+      <div class="setup-view" id="configuredView" hidden>
+        <div class="setup-intro">
+          <h1 class="setup-title">Harbor is already set up</h1>
+          <p class="setup-subtitle" id="configuredText">Harbor is unlocked in this browser.</p>
+        </div>
+        <div class="setup-startup-card" id="configuredStartup" hidden>
+          <p class="setup-startup-text" id="startupStatusText"></p>
+          <button class="setup-secondary" id="startupToggle" type="button">Start Harbor with Windows</button>
+        </div>
+        <p class="setup-error" id="configuredError" role="alert" aria-live="assertive"></p>
+        <a class="setup-submit setup-link" href="/">Open Harbor</a>
+      </div>
+
+      <div class="setup-view" id="lockedView" hidden>
+        <div class="setup-intro">
+          <h1 class="setup-title">Harbor is already set up</h1>
+          <p class="setup-subtitle">Open Harbor and enter your PIN to unlock it. To change the PIN, open Harbor and use Settings.</p>
+        </div>
+        <a class="setup-submit setup-link" href="/">Go to unlock</a>
+      </div>
+
+      <div class="setup-view" id="doneView" hidden>
+        <div class="setup-intro">
+          <h1 class="setup-title">Harbor is ready</h1>
+          <p class="setup-subtitle" id="doneText">Your PIN is saved. Harbor is unlocked in this browser.</p>
+        </div>
+        <div class="setup-startup-card" id="doneStartup" hidden>
+          <p class="setup-startup-text" id="doneStartupText"></p>
+          <button class="setup-secondary" id="startupRetry" type="button" hidden>Try again</button>
+        </div>
+        <p class="setup-error" id="doneError" role="alert" aria-live="assertive"></p>
+        <a class="setup-submit setup-link" id="doneOpen" href="/">Open Harbor</a>
+      </div>
+
+      <div class="setup-view" id="blockedView" hidden>
+        <div class="setup-intro">
+          <h1 class="setup-title">Open setup on this computer</h1>
+          <p class="setup-subtitle">Setup only works from the computer that runs Harbor. Open <strong>http://127.0.0.1:5573/setup</strong> in a browser on that computer.</p>
+        </div>
+      </div>
+    </section>
+    <p class="setup-foot">Harbor runs on this computer. Nothing leaves this machine unless you connect a provider.</p>
+  </main>
+</body>
+</html>

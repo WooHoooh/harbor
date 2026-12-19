@@ -1,0 +1,490 @@
+/* Harbor custom select
+   Load after the base theme so the component inherits Harbor's monochrome
+   tokens. The native select remains in the DOM for forms and existing logic. */
+
+:root,
+[data-theme="dark"] {
+  --harbor-select-trigger-bg: var(--control, #0b0b0b);
+  --harbor-select-trigger-bg-hover: var(--panel-raised, #1d1d1d);
+  --harbor-select-trigger-border: var(--line-strong, rgba(255, 255, 255, .22));
+  --harbor-select-trigger-border-hover: var(--text-3, #a3a3a3);
+  --harbor-select-menu-bg: var(--panel, #111111);
+  --harbor-select-menu-border: var(--line-strong, rgba(255, 255, 255, .22));
+  --harbor-select-option-active: var(--accent-soft, rgba(255, 255, 255, .08));
+  --harbor-select-option-selected: var(--hover, rgba(255, 255, 255, .045));
+  --harbor-select-separator: var(--line, rgba(255, 255, 255, .12));
+  --harbor-select-check: var(--text, #f5f5f5);
+  --harbor-select-ease: var(--ease, cubic-bezier(.2, .7, .2, 1));
+}
+
+[data-theme="light"] {
+  --harbor-select-trigger-bg: var(--control, #fafafa);
+  --harbor-select-trigger-bg-hover: var(--panel-raised, #ededed);
+  --harbor-select-trigger-border: var(--line-strong, rgba(0, 0, 0, .22));
+  --harbor-select-trigger-border-hover: var(--text-3, #595959);
+  --harbor-select-menu-bg: var(--panel, #ffffff);
+  --harbor-select-menu-border: var(--line-strong, rgba(0, 0, 0, .22));
+  --harbor-select-option-active: var(--accent-soft, rgba(0, 0, 0, .06));
+  --harbor-select-option-selected: var(--hover, rgba(0, 0, 0, .035));
+  --harbor-select-separator: var(--line, rgba(0, 0, 0, .12));
+  --harbor-select-check: var(--text, #111111);
+}
+
+.harbor-select {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.harbor-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  white-space: nowrap !important;
+}
+
+.harbor-select-trigger {
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 9px 0 10px;
+  border: 1px solid var(--harbor-select-trigger-border);
+  border-radius: 7px;
+  background: var(--harbor-select-trigger-bg);
+  color: var(--text, #f5f5f5);
+  font: 12px/1 "Geist", var(--sans, "Segoe UI", sans-serif);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--harbor-select-ease), background-color 120ms var(--harbor-select-ease), color 120ms var(--harbor-select-ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.harbor-select .harbor-select-trigger,
+.harbor-select-menu .harbor-select-option,
+.harbor-select-menu .harbor-select-group-label,
+.harbor-select-menu .harbor-select-empty {
+  font-family: "Geist", var(--sans, "Segoe UI", sans-serif);
+}
+
+.harbor-select-trigger:hover {
+  border-color: var(--harbor-select-trigger-border-hover);
+  background: var(--harbor-select-trigger-bg-hover);
+}
+
+.harbor-select-trigger:active {
+  background: var(--harbor-select-trigger-bg);
+}
+
+.harbor-select-trigger:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.harbor-select-trigger[aria-invalid="true"] {
+  border-color: var(--error-line, rgba(255, 255, 255, .3));
+}
+
+.harbor-select-value {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harbor-select-trigger.is-placeholder .harbor-select-value {
+  color: var(--text-3, #a3a3a3);
+}
+
+.harbor-select-chevron {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3, #a3a3a3);
+  transition: transform 120ms var(--harbor-select-ease), color 120ms var(--harbor-select-ease);
+}
+
+.harbor-select-chevron svg {
+  width: 14px;
+  height: 14px;
+}
+
+.harbor-select-trigger[aria-expanded="true"] .harbor-select-chevron {
+  color: var(--text, #f5f5f5);
+  transform: rotate(180deg);
+}
+
+.harbor-select-menu {
+  position: fixed;
+  z-index: 950;
+  width: 240px;
+  min-width: 160px;
+  max-width: calc(100vw - 16px);
+  max-height: min(320px, calc(100dvh - 16px));
+  padding: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong, rgba(255, 255, 255, .22)) transparent;
+  border: 1px solid var(--harbor-select-menu-border);
+  border-radius: 8px;
+  background: var(--harbor-select-menu-bg);
+  color: var(--text, #f5f5f5);
+  font: 12.5px/1.35 "Geist", var(--sans, "Segoe UI", sans-serif);
+  box-shadow: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-3px) scale(.995);
+  transform-origin: top center;
+  transition: opacity 110ms var(--harbor-select-ease), transform 110ms var(--harbor-select-ease), visibility 0s linear 110ms;
+}
+
+.harbor-select-menu[data-side="top"] {
+  transform: translateY(3px) scale(.995);
+  transform-origin: bottom center;
+}
+
+.harbor-select-menu.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition: opacity 110ms var(--harbor-select-ease), transform 110ms var(--harbor-select-ease), visibility 0s linear 0s;
+}
+
+.harbor-select-menu[hidden] {
+  display: none !important;
+}
+
+.harbor-select-group + .harbor-select-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--harbor-select-separator);
+}
+
+.harbor-select-group-label {
+  padding: 6px 8px 4px;
+  color: var(--text-3, #a3a3a3);
+  font: 500 10.5px/1.3 "Geist", var(--sans, "Segoe UI", sans-serif);
+  user-select: none;
+}
+
+.harbor-select-group.is-disabled .harbor-select-group-label {
+  opacity: .65;
+}
+
+.harbor-select-option {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: var(--text-2, #cccccc);
+  font-size: 12.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 90ms var(--harbor-select-ease), color 90ms var(--harbor-select-ease);
+}
+
+.harbor-select-option-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.harbor-select-option.is-active {
+  background: var(--harbor-select-option-active);
+  color: var(--text, #f5f5f5);
+}
+
+.harbor-select-option.is-selected {
+  color: var(--text, #f5f5f5);
+  font-weight: 500;
+}
+
+.harbor-select-option.is-selected:not(.is-active) {
+  background: var(--harbor-select-option-selected);
+}
+
+.harbor-select-option.is-disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+
+.harbor-select-check {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--harbor-select-check);
+  opacity: 0;
+  transform: scale(.85);
+  transition: opacity 90ms var(--harbor-select-ease), transform 90ms var(--harbor-select-ease);
+}
+
+.harbor-select-check svg {
+  width: 13px;
+  height: 13px;
+}
+
+.harbor-select-option.is-selected .harbor-select-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.harbor-select-empty {
+  padding: 12px 8px;
+  color: var(--text-3, #a3a3a3);
+  font-size: 12px;
+}
+
+/* Inputs and settings fields */
+.form-field > .harbor-select {
+  display: flex;
+  width: 100%;
+}
+
+.form-field .harbor-select-trigger {
+  height: 37px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.settings-field {
+  min-width: 0;
+}
+
+.settings-field > .harbor-select {
+  min-width: 7.5rem;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.settings-field > .harbor-select .harbor-select-trigger {
+  height: 34px;
+}
+
+.settings-model-pair .harbor-select,
+.chat-new-grid .harbor-select,
+.spawn-options .spawn-field .harbor-select {
+  width: 100%;
+}
+
+.settings-model-pair .harbor-select .harbor-select-trigger,
+.chat-new-grid .harbor-select .harbor-select-trigger,
+.spawn-options .spawn-field .harbor-select .harbor-select-trigger {
+  width: 100%;
+  height: 34px;
+}
+
+/* Chat header and new-chat pickers. These live inside an existing bordered
+   control, so the inner trigger is quiet until focused or hovered. */
+.chat-picker > .harbor-select,
+.chat-switch > .harbor-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chat-picker > .harbor-select .harbor-select-trigger,
+.chat-switch > .harbor-select .harbor-select-trigger {
+  height: 30px;
+  padding: 0 2px 0 4px;
+  border-color: transparent;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12.5px;
+}
+
+.chat-picker > .harbor-select .harbor-select-trigger:hover,
+.chat-switch > .harbor-select .harbor-select-trigger:hover {
+  border-color: transparent;
+  background: var(--hover, rgba(255, 255, 255, .045));
+}
+
+.chat-picker > .harbor-select .harbor-select-trigger:focus-visible,
+.chat-switch > .harbor-select .harbor-select-trigger:focus-visible {
+  outline: none;
+}
+
+.chat-picker > .harbor-select .harbor-select-chevron,
+.chat-switch > .harbor-select .harbor-select-chevron {
+  opacity: .7;
+}
+
+.chat-switch > .harbor-select {
+  max-width: 230px;
+  flex: 0 1 auto;
+}
+
+.chat-switch > .harbor-select .harbor-select-trigger {
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.chat-model-bar .chat-picker > .harbor-select .harbor-select-trigger {
+  height: 28px;
+  font-size: 11.5px;
+}
+
+.chat-model-field {
+  min-width: 0;
+}
+
+.chat-model-field > .harbor-select {
+  max-width: 210px;
+}
+
+.chat-model-field > .harbor-select .harbor-select-trigger {
+  height: 30px;
+  font-size: 11px;
+}
+
+@media (max-width: 980px) {
+  .chat-picker > .harbor-select .harbor-select-trigger,
+  .chat-switch > .harbor-select .harbor-select-trigger,
+  .chat-model-bar .chat-picker > .harbor-select .harbor-select-trigger,
+  .chat-model-field > .harbor-select .harbor-select-trigger {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px 0 10px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .form-field > .harbor-select .harbor-select-trigger {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 16px;
+  }
+
+  .settings-field > .harbor-select {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .harbor-select-option {
+    min-height: 44px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    font-size: 13.5px;
+  }
+
+  .harbor-select-group-label {
+    padding-top: 8px;
+    padding-bottom: 5px;
+  }
+
+  .settings-model-pair .harbor-select,
+  .chat-new-grid .harbor-select,
+  .spawn-options .spawn-field .harbor-select {
+    max-width: 100%;
+  }
+
+  .chat-switch > .harbor-select {
+    max-width: 160px;
+  }
+}
+
+@media (pointer: coarse) {
+  .harbor-select-trigger {
+    min-height: 38px;
+  }
+
+  .harbor-select-option {
+    min-height: 44px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    font-size: 13.5px;
+  }
+
+  .harbor-select-group-label {
+    padding-top: 8px;
+    padding-bottom: 5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .harbor-select-trigger,
+  .harbor-select-chevron,
+  .harbor-select-menu,
+  .harbor-select-option,
+  .harbor-select-check {
+    transition: none;
+  }
+}
+
+/* Colored model marks inside enhanced selects (model picker). */
+.harbor-select-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.harbor-select-mark {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  color: var(--mark-color, currentColor);
+}
+
+.harbor-select-mark-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.harbor-select-mark.is-initial {
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  font: 700 10.5px/1 "Geist", var(--sans, "Segoe UI", sans-serif);
+}
+
+.harbor-select-option > .harbor-select-mark {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+}
+
+.harbor-select-value-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
