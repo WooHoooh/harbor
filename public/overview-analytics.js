@@ -776,13 +776,11 @@
 
   function buildSpendingSummary(state) {
     var rows = [];
-    var spentUsd = 0;
-    var savedUsd = 0;
-    var spentKnown = false;
-    var savedKnown = false;
+    var totalUsd = 0;
+    var known = false;
     var freebuffIncluded = false;
-    var freebuffSpentUsd = 0;
-    var freebuffSavedUsd = 0;
+    var freebuffUsd = 0;
+    var estimatedCount = 0;
 
     asArray(state && state.providers).forEach(function (provider) {
       if (!isRecord(provider)) return;
@@ -790,64 +788,78 @@
       var name = text(provider.name) || id;
       var isFreebuff = keyOf(id) === "freebuff" || keyOf(name) === "freebuff";
       var models = asArray(provider.models);
-      var spent = numberValue(provider.costUsd);
-      if (spent !== null && spent < 0) spent = null;
-      if (spent === null && isRecord(provider.ccusage)) {
-        var ccusageCost = numberValue(provider.ccusage.totalCost);
-        if (ccusageCost !== null && ccusageCost >= 0) spent = ccusageCost;
-      }
-      if (spent === null) {
-        var modelCosts = models.map(function (model) {
-          return isRecord(model) ? numberValue(model.costUsd) : null;
-        }).filter(function (value) {
-          return value !== null && value >= 0;
-        });
-        if (modelCosts.length) {
-          spent = modelCosts.reduce(function (sum, value) { return sum + value; }, 0);
-        }
-      }
+      var cost = null;
+      var estimated = false;
+      var source = "";
 
-      var saved = null;
       if (isFreebuff) {
+        freebuffIncluded = true;
         var usage = isRecord(provider.accountUsage) ? provider.accountUsage : null;
         var lifetime = usage && isRecord(usage.lifetime) ? usage.lifetime : null;
-        var lifetimeSaved = lifetime ? numberValue(lifetime.costUsd) : null;
-        if (lifetimeSaved !== null && lifetimeSaved >= 0) saved = lifetimeSaved;
-        freebuffIncluded = true;
-        if (spent === null) spent = 0;
-        freebuffSpentUsd = spent;
-        if (saved !== null) {
-          freebuffSavedUsd = saved;
-          savedKnown = true;
+        var saved = lifetime ? numberValue(lifetime.costUsd) : null;
+        if (saved !== null && saved >= 0) {
+          cost = saved;
+          source = "Freebuff account saved";
+        }
+      }
+      if (cost === null) {
+        var reported = numberValue(provider.costUsd);
+        if (reported !== null && reported >= 0) {
+          cost = reported;
+          estimated = provider.costEstimated === true;
+          source = text(provider.costSource) || "Reported model cost";
+        }
+      }
+      if (cost === null && isRecord(provider.ccusage)) {
+        var ccusageCost = numberValue(provider.ccusage.totalCost);
+        if (ccusageCost !== null && ccusageCost >= 0) {
+          cost = ccusageCost;
+          source = "ccusage";
+        }
+      }
+      if (cost === null) {
+        var modelCosts = models.map(function (model) {
+          return isRecord(model) ? numberValue(model.costUsd) : null;
+        }).filter(function (value) { return value !== null && value >= 0; });
+        if (modelCosts.length) {
+          cost = modelCosts.reduce(function (sum, value) { return sum + value; }, 0);
+          estimated = models.some(function (model) { return isRecord(model) && model.costEstimated === true; });
+          source = "Model costs";
         }
       }
 
-      if (spent !== null) {
-        spentUsd += spent;
-        spentKnown = true;
-      }
-      if (saved !== null) {
-        savedUsd += saved;
-        savedKnown = true;
+      if (isFreebuff && cost !== null) freebuffUsd = cost;
+      var tokens = readTokens(provider.tokens).total;
+      if (cost === null && tokens <= 0) return;
+      if (cost !== null) {
+        totalUsd += cost;
+        known = true;
+        if (estimated) estimatedCount += 1;
       }
       rows.push({
         id: id,
         name: name,
         models: models.length,
-        spentUsd: spent,
-        savedUsd: saved,
-        freebuff: isFreebuff
+        costUsd: cost === null ? null : roundMoney(cost),
+        estimated: estimated,
+        freebuff: isFreebuff,
+        source: source,
+        tokens: tokens
       });
     });
 
+    var total = roundMoney(totalUsd);
     return {
-      spentUsd: roundMoney(spentUsd),
-      savedUsd: roundMoney(savedUsd),
-      spentKnown: spentKnown,
-      savedKnown: savedKnown,
+      totalUsd: total,
+      spentUsd: total,
+      savedUsd: total,
+      known: known,
+      spentKnown: known,
+      savedKnown: known,
+      estimatedCount: estimatedCount,
       freebuffIncluded: freebuffIncluded,
-      freebuffSpentUsd: roundMoney(freebuffSpentUsd),
-      freebuffSavedUsd: roundMoney(freebuffSavedUsd),
+      freebuffUsd: roundMoney(freebuffUsd),
+      freebuffSavedUsd: roundMoney(freebuffUsd),
       providers: rows
     };
   }
@@ -1209,27 +1221,24 @@
 
 
     var spend = data.spending;
-    var spendCard = card(doc, "Model spend", "Spent vs saved · Freebuff included");
+    var spendCard = card(doc, "Model spend", "Spent and saved combined · all providers");
     spendCard.className += " ov-card-wide";
     var spendLayout = createElement(doc, "div", "ov-spend");
     var spendMain = createElement(doc, "div", "ov-spend-main");
-    var spendToggle = createElement(doc, "div", "ov-spend-toggle");
-    spendToggle.setAttribute("role", "group");
-    spendToggle.setAttribute("aria-label", "Cost view");
-    var spentChoice = createElement(doc, "button", "ov-spend-choice", "Spent");
-    spentChoice.setAttribute("type", "button");
-    spentChoice.setAttribute("data-spend-view", "spent");
-    var savedChoice = createElement(doc, "button", "ov-spend-choice", "Saved");
-    savedChoice.setAttribute("type", "button");
-    savedChoice.setAttribute("data-spend-view", "saved");
-    spendToggle.appendChild(spentChoice);
-    spendToggle.appendChild(savedChoice);
-    spendMain.appendChild(spendToggle);
-    var spendValue = createElement(doc, "span", "ov-spend-value");
+    var spendValue = createElement(doc, "span", "ov-spend-value", spend.known ? formatSpend(spend.totalUsd) : "—");
+    spendValue.setAttribute("title", spend.known ? formatSpend(spend.totalUsd) + " spent and saved" : "No cost data reported");
     spendMain.appendChild(spendValue);
-    var spendLabel = createElement(doc, "span", "ov-spend-label");
-    spendMain.appendChild(spendLabel);
+    spendMain.appendChild(createElement(doc, "span", "ov-spend-label", "Spent & saved"));
     var spendMeta = createElement(doc, "span", "ov-spend-meta");
+    if (!spend.known) {
+      spendMeta.textContent = "No usage costs reported";
+    } else {
+      var metaParts = ["All providers"];
+      if (spend.freebuffUsd > 0) metaParts.push("Freebuff saved included");
+      else if (spend.freebuffIncluded) metaParts.push("Freebuff included");
+      if (spend.estimatedCount > 0) metaParts.push(plural(spend.estimatedCount, "estimated cost"));
+      spendMeta.textContent = metaParts.join(" · ");
+    }
     spendMain.appendChild(spendMeta);
     spendLayout.appendChild(spendMain);
     var spendBreakdown = createElement(doc, "div", "ov-spend-breakdown");
@@ -1237,61 +1246,35 @@
     spendCard.appendChild(spendLayout);
     grid.appendChild(spendCard);
 
-    function paintSpend(view) {
-      var mode = view === "saved" ? "saved" : "spent";
-      var saved = mode === "saved";
-      spentChoice.className = "ov-spend-choice" + (saved ? "" : " is-active");
-      savedChoice.className = "ov-spend-choice" + (saved ? " is-active" : "");
-      spentChoice.setAttribute("aria-pressed", String(!saved));
-      savedChoice.setAttribute("aria-pressed", String(saved));
-      var value = saved ? spend.savedUsd : spend.spentUsd;
-      var known = saved ? spend.savedKnown : spend.spentKnown;
-      spendValue.textContent = known ? formatSpend(value) : "—";
-      spendValue.setAttribute("title", known ? formatSpend(value) + (saved ? " saved" : " spent") : "No cost data reported");
-      spendLabel.textContent = saved ? "Saved" : "Spent";
-      if (saved) {
-        spendMeta.textContent = spend.freebuffIncluded
-          ? (spend.savedKnown ? "Freebuff account saved vs Claude Code API prices" : "Freebuff account saved data not reported")
-          : "Freebuff not reported";
-      } else {
-        spendMeta.textContent = "Reported model costs" + (spend.freebuffIncluded
-          ? " · Freebuff included" + (spend.freebuffSavedUsd > 0 ? " (" + formatSpend(spend.freebuffSavedUsd) + " saved)" : "")
-          : " · Freebuff not reported");
-      }
-      spendBreakdown.textContent = "";
-      var rows = spend.providers.filter(function (provider) {
-        return saved ? provider.savedUsd !== null : provider.spentUsd !== null;
-      });
-      if (!rows.length) {
-        spendBreakdown.appendChild(emptyState(doc, saved ? "No saved amounts reported." : "No model costs reported."));
-        return;
-      }
-      rows.forEach(function (provider) {
+    var spendRows = spend.providers.slice().sort(function (left, right) {
+      var leftCost = left.costUsd === null ? -1 : left.costUsd;
+      var rightCost = right.costUsd === null ? -1 : right.costUsd;
+      if (rightCost !== leftCost) return rightCost - leftCost;
+      return left.name.localeCompare(right.name);
+    });
+    if (!spendRows.length) {
+      spendBreakdown.appendChild(emptyState(doc, "No usage costs reported."));
+    } else {
+      spendRows.forEach(function (provider) {
         var row = createElement(doc, "div", "ov-spend-row");
         row.appendChild(createElement(doc, "span", "ov-spend-row-name", provider.name));
-        var meta = provider.freebuff
-          ? (saved ? "Freebuff included" : "Freebuff included · " + (provider.savedUsd !== null ? "saved " + formatSpend(provider.savedUsd) : "saved not reported"))
-          : (provider.models > 0 ? plural(provider.models, "model") : "Usage reported");
+        var meta = "";
+        if (provider.freebuff) {
+          meta = provider.costUsd === null ? "Freebuff saved value not reported" : "Freebuff saved value";
+        } else if (provider.estimated) {
+          var basis = /Claude Code/i.test(provider.source) ? "Claude Code API prices" : "API prices";
+          meta = "Estimated at " + basis + (provider.models > 0 ? " · " + plural(provider.models, "model") : "");
+        } else if (provider.source === "ccusage") {
+          meta = "ccusage" + (provider.models > 0 ? " · " + plural(provider.models, "model") : "");
+        } else {
+          meta = provider.models > 0 ? plural(provider.models, "model") : "Usage reported";
+        }
         row.appendChild(createElement(doc, "span", "ov-spend-row-meta", meta));
-        row.appendChild(createElement(doc, "span", "ov-spend-row-value", formatSpend(saved ? provider.savedUsd : provider.spentUsd)));
+        var value = provider.costUsd === null ? "—" : formatSpend(provider.costUsd);
+        row.appendChild(createElement(doc, "span", "ov-spend-row-value", value));
         spendBreakdown.appendChild(row);
       });
     }
-
-    function chooseSpend(view, notify) {
-      paintSpend(view);
-      if (notify && options && typeof options.onSpendViewChange === "function") {
-        options.onSpendViewChange(view === "saved" ? "saved" : "spent");
-      }
-    }
-
-    if (typeof spentChoice.addEventListener === "function") {
-      spentChoice.addEventListener("click", function () { chooseSpend("spent", true); });
-    }
-    if (typeof savedChoice.addEventListener === "function") {
-      savedChoice.addEventListener("click", function () { chooseSpend("saved", true); });
-    }
-    paintSpend(options && options.spendView === "saved" ? "saved" : "spent");
 
 
     var sparkCard = card(doc, "Daily tokens", formatRange(tokens.daily));

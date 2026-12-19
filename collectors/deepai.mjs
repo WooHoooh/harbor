@@ -20,6 +20,7 @@ import {
   zeroTokens,
 } from './deepai-usage.mjs';
 import { deepaiDbPath } from '../paths.mjs';
+import { costForTokens, estimateRowsCost, loadModelRateTable, resolveModelRate } from '../pricing.mjs';
 
 
 const DB_PATH = deepaiDbPath();
@@ -28,6 +29,8 @@ const DSH_SESSIONS_DIR = process.env.HARBOR_DEEPAI_DSH_DIR || USAGE_DIRS.dshDir;
 const THREADS_TABLE = 'orchestration_v2_projection_threads';
 const MAX_THREADS = 50;
 const THEOS_MODULE = './deepai-theos.mjs';
+const COST_RATE_KEY = 'claude-sonnet-5-5';
+const COST_SOURCE = 'Estimated at Claude Code API list prices (Claude Sonnet 5.5)';
 
 
 const MODELS = [
@@ -171,10 +174,12 @@ function threadSnapshots(threads) {
 
 
 
-function modelUsage(models, byModel) {
+function modelUsage(models, byModel, rateTable, referenceRate) {
   return MODELS.map((model) => {
     const usage = byModel.get(model.id) || null;
+    const rate = referenceRate || (rateTable ? resolveModelRate(rateTable, model.id) : null);
     if (usage) {
+      const costUsd = rate ? costForTokens(rate, usage) : null;
       return {
         ...model,
         tokens: {
@@ -186,12 +191,16 @@ function modelUsage(models, byModel) {
           total: usage.total,
         },
         requests: usage.requests,
+        costUsd,
+        costEstimated: costUsd !== null,
       };
     }
     return {
       ...model,
       tokens: zeroTokens(),
       requests: 0,
+      costUsd: null,
+      costEstimated: false,
     };
   });
 }
@@ -273,6 +282,7 @@ export async function collect() {
     status: 'not_found',
     tokens: zeroTokens(),
     costUsd: null,
+    costEstimated: false,
     sessions: [],
     limits: [],
     models: [],
@@ -337,6 +347,22 @@ export async function collect() {
       rows.set(model, { model, ...tokens });
     }
     result.usage.byModel = [...rows.values()].sort((a, b) => b.total - a.total);
+    const rateTable = loadModelRateTable();
+    const referenceRate = rateTable ? resolveModelRate(rateTable, COST_RATE_KEY) : null;
+    const usageRows = [...usage.byModel.entries()].map(([model, tokens]) => ({ model, tokens }));
+    const estimate = estimateRowsCost(usageRows, rateTable, referenceRate ? { rateKey: COST_RATE_KEY, source: COST_SOURCE } : {});
+    if (estimate) {
+      result.costUsd = estimate.costUsd;
+      result.costEstimated = true;
+      result.costSource = estimate.source;
+      if (!estimate.complete) {
+        result.costEstimatedPartial = true;
+        result.notes.push(`DeepAI cost estimate is partial; unpriced model(s): ${estimate.unpricedModels.join(', ')}.`);
+      }
+      result.notes.push(`DeepAI usage cost: $${estimate.costUsd.toFixed(2)} (${estimate.source}).`);
+    } else if (!rateTable && usage.totals.total > 0) {
+      result.notes.push('DeepAI usage cost was not estimated because the usage-model-rates.json pricing table was not found.');
+    }
     if (usage.byDay && usage.byDay.size) {
       result.usageSeries = {
         granularity: 'day',
@@ -367,7 +393,7 @@ export async function collect() {
       };
     }
 
-    result.models = modelUsage(MODELS, usage.byModel);
+    result.models = modelUsage(MODELS, usage.byModel, rateTable, referenceRate);
 
     for (const store of usage.stores) {
       const note = usageStoreNote(store);

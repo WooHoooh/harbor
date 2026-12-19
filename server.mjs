@@ -35,6 +35,7 @@ import { getWindowsStartupStatus, setWindowsStartup, windowsStartupSupported } f
 import { createArtworkResolver } from './media-art.mjs';
 import { applyUpdate, checkForUpdate } from './updater.mjs';
 import { usageSourceName } from './usage-sources.mjs';
+import { estimateProviderUsageCost } from './pricing.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -1146,6 +1147,46 @@ function mergeLiveAgents(agents, live) {
   return agents;
 }
 
+function hasProviderCost(provider) {
+  if (!provider || typeof provider !== 'object') return false;
+  if (provider.costUsd !== null && provider.costUsd !== undefined) {
+    const cost = Number(provider.costUsd);
+    if (Number.isFinite(cost) && cost >= 0) return true;
+  }
+  if (provider.ccusage && provider.ccusage.totalCost !== null && provider.ccusage.totalCost !== undefined) {
+    const ccusageCost = Number(provider.ccusage.totalCost);
+    if (Number.isFinite(ccusageCost) && ccusageCost >= 0) return true;
+  }
+  return false;
+}
+
+function freebuffSavedCost(provider) {
+  if (!provider || typeof provider !== 'object') return null;
+  const usage = provider.accountUsage && typeof provider.accountUsage === 'object' ? provider.accountUsage : null;
+  const lifetime = usage && usage.lifetime && typeof usage.lifetime === 'object' ? usage.lifetime : null;
+  if (!lifetime) return null;
+  const saved = Number(lifetime.costUsd);
+  return Number.isFinite(saved) && saved >= 0 ? saved : null;
+}
+
+function estimateMissingProviderCosts(providers) {
+  if (!Array.isArray(providers)) return;
+  for (const provider of providers) {
+    if (!provider || !provider.id) continue;
+    if (hasProviderCost(provider)) continue;
+    if (provider.id === 'freebuff' && freebuffSavedCost(provider) !== null) continue;
+    const estimate = estimateProviderUsageCost(provider);
+    if (!estimate || estimate.costUsd === null) continue;
+    provider.costUsd = estimate.costUsd;
+    provider.costEstimated = true;
+    provider.costSource = estimate.source;
+    if (!estimate.complete) provider.costEstimatedPartial = true;
+    provider.notes = Array.isArray(provider.notes) ? provider.notes : [];
+    const suffix = estimate.complete ? '' : ` (partial; unpriced: ${estimate.unpricedModels.join(', ')})`;
+    provider.notes.push(`Usage cost estimated at published API list prices: $${estimate.costUsd.toFixed(4)}${suffix}.`);
+  }
+}
+
 async function buildState() {
   const notes = [];
   warmLiveAgents(LIVE_DEFINITION);
@@ -1185,6 +1226,7 @@ async function buildState() {
     providers.push(providerFromUsageSource(id, usage));
   }
   for (const provider of providers) reconcileWithCcusage(provider, ccusage);
+  estimateMissingProviderCosts(providers);
   const catalog = await loadCatalog(notes, activeIds);
   const deepaiProvider = providers.find((provider) => provider.id === 'deepai') || null;
 

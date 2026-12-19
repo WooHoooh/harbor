@@ -22,6 +22,9 @@ const REALISTIC_STATE = {
       id: "deepai",
       name: "DeepAI",
       status: "connected",
+      costUsd: 0.75,
+      costEstimated: true,
+      costSource: "Estimated at Claude Code API list prices (Claude Sonnet 5.5) (2026-12-19)",
       tokens: { input: 1200, output: 800, reasoning: 400, cacheRead: 600, cacheWrite: 100 },
       sessions: [{ id: "s1" }, { id: "s2" }, { id: "s3" }],
       models: [
@@ -294,18 +297,20 @@ test("buildAnalytics summarizes a realistic state", () => {
   assert.equal(data.freebuff.streakLongest, 12);
   assert.equal(data.freebuff.peakDay.date, "2026-01-20");
 
-  assert.equal(data.spending.spentUsd, 3.5);
-  assert.equal(data.spending.savedUsd, 89.5);
+  assert.equal(data.spending.totalUsd, 93.75);
+  assert.equal(data.spending.spentUsd, 93.75);
+  assert.equal(data.spending.savedUsd, 93.75);
+  assert.equal(data.spending.known, true);
   assert.equal(data.spending.spentKnown, true);
   assert.equal(data.spending.savedKnown, true);
   assert.equal(data.spending.freebuffIncluded, true);
+  assert.equal(data.spending.freebuffUsd, 89.5);
   assert.equal(data.spending.freebuffSavedUsd, 89.5);
-  assert.equal(data.spending.freebuffSpentUsd, 0);
-  assert.deepEqual(data.spending.providers.map((provider) => [provider.id, provider.spentUsd, provider.savedUsd]), [
-    ["deepai", null, null],
-    ["codex", 3.5, null],
-    ["freebuff", 0, 89.5],
-    ["claude", null, null]
+  assert.equal(data.spending.estimatedCount, 1);
+  assert.deepEqual(data.spending.providers.map((provider) => [provider.id, provider.costUsd, provider.estimated]), [
+    ["deepai", 0.75, true],
+    ["codex", 3.5, false],
+    ["freebuff", 89.5, false]
   ]);
 
   assert.equal(data.tokenDays.length, 6);
@@ -515,7 +520,7 @@ test("render appends accessible cards without HTML injection", () => {
   for (const name of [
     "ov-grid", "ov-card", "ov-card-head", "ov-card-title", "ov-card-note",
     "ov-kpi-grid", "ov-kpi", "ov-kpi-value", "ov-kpi-label", "ov-kpi-meta",
-    "ov-spend", "ov-spend-main", "ov-spend-toggle", "ov-spend-choice", "ov-spend-value",
+    "ov-spend", "ov-spend-main", "ov-spend-value",
     "ov-spend-label", "ov-spend-meta", "ov-spend-breakdown", "ov-spend-row", "ov-spend-row-name",
     "ov-spend-row-meta", "ov-spend-row-value",
     "ov-spark", "ov-bar-list", "ov-bar-row", "ov-bar-label", "ov-bar-track",
@@ -537,8 +542,11 @@ test("render appends accessible cards without HTML injection", () => {
   assert.match(section.textContent, /52\.6%/);
   assert.match(section.textContent, /Theos balance/);
   assert.match(section.textContent, /Model spend/);
+  assert.match(section.textContent, /\$93\.75/);
   assert.match(section.textContent, /\$3\.50/);
-  assert.match(section.textContent, /Freebuff included/);
+  assert.match(section.textContent, /\$0\.75/);
+  assert.match(section.textContent, /Freebuff saved/);
+  assert.match(section.textContent, /Estimated at Claude Code API prices/);
   assert.match(section.textContent, /Current streak/);
   assert.match(section.textContent, /Tokens by day/);
   assert.match(section.textContent, /11\/02\/26/);
@@ -548,40 +556,26 @@ test("render appends accessible cards without HTML injection", () => {
   assert.doesNotMatch(section.textContent, /\[object Object\]/);
 });
 
-test("model spend switches between spent and saved with Freebuff included", () => {
+test("model spend shows one combined spent and saved total", () => {
+  const data = analytics.buildAnalytics(REALISTIC_STATE);
+  assert.equal(data.spending.spentUsd, data.spending.savedUsd);
+  assert.equal(data.spending.spentUsd, data.spending.totalUsd);
   const document = new FakeDocument();
-  const container = document.createElement("div");
-  let notified = null;
-  const section = analytics.render(container, REALISTIC_STATE, {
-    spendView: "spent",
-    onSpendViewChange(value) { notified = value; }
-  });
-  let spentChoice = null;
-  let savedChoice = null;
+  const section = analytics.render(document.createElement("div"), REALISTIC_STATE);
   let valueNode = null;
+  let viewChoices = 0;
   walk(section, (node) => {
-    if (node.getAttribute("data-spend-view") === "spent") spentChoice = node;
-    if (node.getAttribute("data-spend-view") === "saved") savedChoice = node;
     if (classTokens(node).includes("ov-spend-value")) valueNode = node;
+    if (node.getAttribute("data-spend-view")) viewChoices += 1;
   });
-  assert.ok(spentChoice && savedChoice && valueNode);
-  assert.equal(valueNode.textContent, "$3.50");
-  assert.equal(spentChoice.getAttribute("aria-pressed"), "true");
-  assert.equal(savedChoice.getAttribute("aria-pressed"), "false");
-  assert.match(section.textContent, /Freebuff included/);
-  assert.match(section.textContent, /saved \$89\.50/);
-
-  savedChoice.click();
-  assert.equal(notified, "saved");
-  assert.equal(valueNode.textContent, "$89.50");
-  assert.equal(savedChoice.getAttribute("aria-pressed"), "true");
-  assert.equal(spentChoice.getAttribute("aria-pressed"), "false");
-  assert.match(section.textContent, /Freebuff account saved/);
-  assert.match(section.textContent, /Saved/);
-
-  spentChoice.click();
-  assert.equal(notified, "spent");
-  assert.equal(valueNode.textContent, "$3.50");
+  assert.ok(valueNode);
+  assert.equal(valueNode.textContent, "$93.75");
+  assert.equal(viewChoices, 0);
+  assert.match(section.textContent, /Spent & saved/);
+  assert.match(section.textContent, /All providers/);
+  assert.match(section.textContent, /Freebuff saved included/);
+  assert.match(section.textContent, /Freebuff saved value/);
+  assert.match(section.textContent, /Estimated at Claude Code API prices/);
 });
 
 test("model spend falls back to ccusage, model level costs, and handles missing Freebuff data", () => {
@@ -592,12 +586,17 @@ test("model spend falls back to ccusage, model level costs, and handles missing 
       { id: "freebuff", name: "Freebuff", accountUsage: { lifetime: "bad" } }
     ]
   });
+  assert.equal(data.spending.totalUsd, 2.25);
   assert.equal(data.spending.spentUsd, 2.25);
-  assert.equal(data.spending.savedKnown, false);
+  assert.equal(data.spending.savedUsd, 2.25);
+  assert.equal(data.spending.known, true);
+  assert.equal(data.spending.spentKnown, true);
+  assert.equal(data.spending.savedKnown, true);
   assert.equal(data.spending.freebuffIncluded, true);
-  assert.equal(data.spending.freebuffSpentUsd, 0);
+  assert.equal(data.spending.freebuffUsd, 0);
   assert.equal(data.spending.freebuffSavedUsd, 0);
-  assert.equal(data.spending.providers.find((provider) => provider.id === "codex").spentUsd, 1.25);
+  assert.equal(data.spending.providers.find((provider) => provider.id === "codex").costUsd, 1.25);
+  assert.equal(data.spending.providers.find((provider) => provider.id === "custom").costUsd, 1);
 });
 
 test("model spend keeps tiny nonzero costs visible", () => {
@@ -609,7 +608,8 @@ test("model spend keeps tiny nonzero costs visible", () => {
     ]
   });
   assert.match(section.textContent, /\$0\.0012/);
-  assert.match(section.textContent, /Freebuff included/);
+  assert.match(section.textContent, /Freebuff saved value/);
+  assert.match(section.textContent, /Spent & saved/);
 });
 
 test("render exactNumbers option shows full comma-separated token counts", () => {
@@ -657,7 +657,7 @@ test("stylesheet defines the requested classes and responsive grid", () => {
   for (const name of [
     "ov-grid", "ov-card", "ov-card-head", "ov-card-title", "ov-card-note",
     "ov-kpi-grid", "ov-kpi", "ov-kpi-value", "ov-kpi-label", "ov-kpi-meta",
-    "ov-spend", "ov-spend-main", "ov-spend-toggle", "ov-spend-choice", "ov-spend-value",
+    "ov-spend", "ov-spend-main", "ov-spend-value",
     "ov-spend-label", "ov-spend-meta", "ov-spend-breakdown", "ov-spend-row", "ov-spend-row-name",
     "ov-spend-row-meta", "ov-spend-row-value",
     "ov-spark", "ov-bar-list", "ov-bar-row", "ov-bar-label", "ov-bar-track",

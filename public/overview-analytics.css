@@ -154,33 +154,6 @@
   gap: 6px;
 }
 
-.ov-spend-toggle {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel-soft);
-}
-
-.ov-spend-choice {
-  padding: 4px 11px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-3);
-  font: 500 10.5px/1.2 var(--mono);
-  cursor: pointer;
-}
-
-.ov-spend-choice:hover {
-  color: var(--text);
-}
-
-.ov-spend-choice.is-active {
-  background: var(--text);
-  color: var(--panel);
-}
-
 .ov-spend-value {
   color: var(--text);
   font-family: var(--sans);

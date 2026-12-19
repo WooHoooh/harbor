@@ -83,9 +83,8 @@ test('exact numbers pref formats token counts without K/M/B abbreviations', () =
   assert.match(prefsSection, /prefExactNumbers/, 'Settings must render the exact numbers checkbox');
   assert.match(prefsSection, /app\.prefs\.exactNumbers = exactToggle\.checked/, 'checkbox must save the pref');
   assert.match(prefsSection, /Exact numbers/, 'checkbox needs a visible label');
-  assert.match(app, /spendView:\s*"spent"/, 'spendView must default to spent');
-  assert.match(app, /spendView:\s*source\.spendView === "saved" \? "saved" : "spent"/, 'readPrefs must restore the spend view choice');
-  assert.match(app, /HarborOverviewAnalytics\.render\(view, app\.data, \{[\s\S]*?exactNumbers: app\.prefs\.exactNumbers === true,[\s\S]*?spendView: app\.prefs\.spendView === "saved" \? "saved" : "spent",[\s\S]*?onSpendViewChange: function \(next\) \{[\s\S]*?app\.prefs\.spendView = next === "saved" \? "saved" : "spent";[\s\S]*?savePrefs\(\);[\s\S]*?\}\)/, 'Overview analytics must receive exactNumbers and the spend view with a saved toggle handler');
+  assert.doesNotMatch(app, /spendView/, 'spend view toggle pref must be removed');
+  assert.match(app, /HarborOverviewAnalytics\.render\(view, app\.data, \{[\s\S]*?exactNumbers: app\.prefs\.exactNumbers === true[\s\S]*?\}\)/, 'Overview analytics must receive exactNumbers');
   assert.match(overview, /function render\(container, state, options\)/, 'overview render must accept options');
   assert.match(overview, /exactNumbers \? formatInteger\(value\) : compactNumber\(value\)/, 'overview compact values must switch to full integers');
 });

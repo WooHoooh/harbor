@@ -47,6 +47,13 @@ export function deepaiDbPath() {
   return envPath('HARBOR_DEEPAI_DB', homePath('.deepai-code', 'userdata', 'statev2.sqlite'));
 }
 
+export function deepaiModelRatesPath() {
+  return envPath(
+    'HARBOR_DEEPAI_RATES',
+    homePath('.deepai-code', 'userdata', 'usage-model-rates.json'),
+  );
+}
+
 export function deepaiThreadsPath() {
   return envPath(
     'HARBOR_DEEPAI_THREADS',

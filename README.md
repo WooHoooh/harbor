@@ -275,12 +275,14 @@ Dashboard, Agents, Usage, Models, Limits, and Settings use the full width of
 the main area, so cards and grids stretch on wide screens. Chat messages,
 page intros, and help text keep a readable measure.
 
-The Dashboard has a Model spend card with a Spent/Saved switch. Spent sums the
-model cost reported by local providers. Saved shows the Freebuff account saved
-value against API prices. Freebuff is included in both views: it adds $0 spent
-and its saved amount is listed in the Saved view and noted in the Spent view.
-The provider rows show each provider's contribution. The choice is saved in
-this browser.
+The Dashboard has a Model spend card with one combined Spent & saved value for
+all providers. Freebuff contributes its account saved value against API prices.
+DeepAI is estimated at current Claude Code API list prices (Claude Sonnet 5.5:
+$2 input, $10 output and $0.10 cache read per 1M tokens) from DeepAI's local
+usage-model-rates.json. Any other provider without a reported USD cost is
+estimated at its own model API list prices. Reported costs from local providers
+and ccusage are used when present. Provider rows show each contribution and
+mark estimated values.
 
 The chat page uses an opaque reading surface in plain style; when the audio
 background is active, the Chat surface turns translucent so the bars and dots

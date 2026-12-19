@@ -103,7 +103,6 @@
     chatSort: "newest",
     usageTrendLine: true,
     exactNumbers: false,
-    spendView: "spent",
     musicWidget: true,
     audioBackground: "dots",
     audioAutoVisualizer: true,
@@ -520,7 +519,6 @@
       chatSort: ["newest", "oldest", "model", "title"].indexOf(source.chatSort) >= 0 ? source.chatSort : DEFAULT_PREFS.chatSort,
       usageTrendLine: typeof source.usageTrendLine === "boolean" ? source.usageTrendLine : DEFAULT_PREFS.usageTrendLine,
       exactNumbers: typeof source.exactNumbers === "boolean" ? source.exactNumbers : DEFAULT_PREFS.exactNumbers,
-      spendView: source.spendView === "saved" ? "saved" : "spent",
       musicWidget: typeof source.musicWidget === "boolean" ? source.musicWidget : DEFAULT_PREFS.musicWidget,
       audioBackground: source.audioBackground === "visualizer" ? "visualizer" : "dots",
       audioAutoVisualizer: typeof source.audioAutoVisualizer === "boolean" ? source.audioAutoVisualizer : DEFAULT_PREFS.audioAutoVisualizer,
@@ -2134,12 +2132,7 @@
     if (window.HarborOverviewAnalytics && typeof window.HarborOverviewAnalytics.render === "function") {
       try {
         window.HarborOverviewAnalytics.render(view, app.data, {
-          exactNumbers: app.prefs.exactNumbers === true,
-          spendView: app.prefs.spendView === "saved" ? "saved" : "spent",
-          onSpendViewChange: function (next) {
-            app.prefs.spendView = next === "saved" ? "saved" : "spent";
-            savePrefs();
-          }
+          exactNumbers: app.prefs.exactNumbers === true
         });
       } catch (error) {
         console.warn("Harbor overview analytics failed:", error);
