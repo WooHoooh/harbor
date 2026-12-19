@@ -76,5 +76,3 @@ return json({ ...state, liveAgents: live.agents, liveNotes: live.notes, liveErro
 ```
 
 Merge on `id`, never drop existing session fields, and treat `errors` as non-fatal diagnostics.
-For tests, `HARBOR_LIVE_PROCJSON=<file>` replaces the PowerShell output and
-`HARBOR_LIVE_STATE_DIR=<dir>` redirects the state files.

@@ -44,8 +44,8 @@ answers, Harbor prints an error with the port, the addresses that answered, and
 how to fix it, then exits with code 1. Harbor never stops processes on its own.
 A refused connection is the only answer it reads as free. A probe that times out
 or errors is reported at startup but does not prove the port is taken; the bind
-itself still decides and reports `EADDRINUSE` or exits non-zero. Automated tests
-can skip only the probe with `HARBOR_SKIP_PORT_CHECK=1`; the bind and its
+itself still decides and reports `EADDRINUSE` or exits non-zero. Set
+`HARBOR_SKIP_PORT_CHECK=1` to skip only the probe; the bind and its
 `EADDRINUSE` handling stay on. Normal runs always check.
 
 To restart on Windows without hunting for windows by hand, run `restart-lan.cmd`
@@ -305,26 +305,6 @@ its cover art on YouTube Music (fallback: iTunes Search), downloads the image
 and returns it inline as a data URL; the page itself makes no remote image
 requests.
 
-## Check
-
-`node check.mjs` syntax-checks every `.mjs` file outside `data/` and
-`node_modules/`, imports the provider collectors and catalog, validates their
-return shapes, and checks provider aliases and live process classification. It
-never starts a server. Exit code 1 means a check failed.
-
-`node smoke.mjs` starts `server.mjs` on test port 5588 (loopback only), checks
-the API end to end, and stops the server. It never binds 5573. Set `SMOKE_PORT`
-to use another test port: `SMOKE_PORT=5584 node smoke.mjs`.
-
-`node --test tests/server-start.test.mjs` checks startup: an existing listener
-makes Harbor exit non-zero, LAN mode refuses to start beside a loopback-only
-listener, `HARBOR_SKIP_PORT_CHECK=1` skips only the probe, and a fresh server
-reports `apiVersion`. It binds throwaway OS-assigned ports only.
-
-Test runs and `smoke.mjs` use the temporary PIN `0000` against throwaway
-`HARBOR_DATA_DIR` directories and test ports. They never read or change the
-live `data/auth.json` PIN.
-
 ## Data sources
 
 Defaults follow the current user's home folder (`%USERPROFILE%` on Windows), so
@@ -402,7 +382,7 @@ Test connection asks the server to check the provider. Claude, Codex and
 OpenCode call that provider's `/v1/models` endpoint, using the saved base URL or
 the provider default. DeepAI and Freebuff checks stay local. Custom providers
 call `/models` for OpenAI SDK or `/v1/models` for Anthropic SDK, without a key
-when none is saved. Those tests, the update check (and the npm install of the
+when none is saved. Those connection checks, the update check (and the npm install of the
 Freebuff MCP bridge during an update), and the Freebuff usage lookup are the
 only outbound requests Harbor makes.
 
@@ -476,7 +456,7 @@ files use gzip, and static files send `ETag`, `Last-Modified` and `304`.
 restore a built-in or existing custom provider. To add one, send
 `{ name, mode: "apiKey"|"local", baseUrl?, apiKey? }`. The response is
 `{ ok: true, connection }`; keys appear only as `maskedKey`. Custom provider
-tests request `GET {baseUrl}/models` with a bearer key when one is saved, and
+checks request `GET {baseUrl}/models` with a bearer key when one is saved, and
 time out after 8 seconds.
 
 ## Files
@@ -497,9 +477,6 @@ time out after 8 seconds.
 | `scripts/set-pin.mjs` | Set or reset the PIN, devices and sessions (command line) |
 | `scripts/windows-startup.ps1`, `scripts/start-hidden.vbs` | Optional Windows sign-in startup entry (asks for UAC) and hidden launcher |
 | `scripts/restart-harbor.ps1`, `restart-lan.cmd`, `harbor-lan.bat` | Windows: stop stale `node server.mjs` listeners on port 5573 and restart Harbor (`harbor-lan.bat` for LAN) |
-| `check.mjs`, `smoke.mjs` | Checker and end-to-end test |
-| `tests/server-start.test.mjs` | Startup checks: port preflight, exit codes, `apiVersion` |
-| `tests/setup.test.mjs` | First-run setup, loopback guard, PIN hashing, per-user paths |
 | `start.cmd`, `start.sh`, `start-lan.cmd`, `start-lan.sh`, `data/` | Launchers and local runtime state (`data/` is git-ignored except `.gitkeep`) |
 | `tools/cloudflared.exe` | Optional Cloudflare tunnel client (download separately; git-ignored) |
 | `docs/live-agents.md` | Live agent detection |
