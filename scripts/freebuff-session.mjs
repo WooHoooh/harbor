@@ -129,7 +129,7 @@ export function createFreebuffSession(options = {}) {
     if (!fs.existsSync(realProjects)) {
       throw new Error('Freebuff projects folder was not found.');
     }
-    fs.symlinkSync(realProjects, projectsLink, 'junction');
+    fs.symlinkSync(realProjects, projectsLink, process.platform === 'win32' ? 'junction' : 'dir');
   } catch (error) {
     try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }); } catch {   }
     throw error;

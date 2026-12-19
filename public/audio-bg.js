@@ -1,19 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 (function (root) {
   "use strict";
 
@@ -24,11 +8,20 @@
   var LAYER_ID = "audioBg";
   var BAR_COUNT = 48;
   var BAR_GAP = 4;
-  var FFT_SIZE = 256;
+  var FFT_SIZE = 2048;
   var MAX_PIXEL_RATIO = 2;
-  var AUDIBLE_THRESHOLD = 2.2;
+  var AUDIBLE_THRESHOLD = 0.0018;
   var AUDIBLE_HOLD_MS = 250;
-  var SILENCE_HOLD_MS = 2500;
+  var SILENCE_HOLD_MS = 1400;
+  var LEVELS_URL = "/api/audio/levels";
+  var LEVELS_ACTIVE_INTERVAL = 32;
+  var LEVELS_IDLE_INTERVAL = 200;
+  var LEVELS_TIMEOUT_MS = 4000;
+  var LEVELS_GRACE_MS = 1400;
+  var DISPLAY_ATTACK_MS = 55;
+  var DISPLAY_RELEASE_MS = 240;
+  var DISPLAY_DEADZONE = 0.003;
+  var PEAK_FALL_PER_SECOND = 0.42;
   var FALLBACK_ACCENT = "#eeeeee";
 
   var state = {
@@ -45,7 +38,14 @@
     inputNode: null,
     analyser: null,
     data: null,
+    wave: null,
+    bandData: null,
+    bandRanges: null,
     ambientData: null,
+    displayBands: null,
+    peakBands: null,
+    hasDisplay: false,
+    lastDrawAt: 0,
     raf: 0,
     rafType: "",
     lastAudibleAt: 0,
@@ -56,7 +56,10 @@
     canvas: null,
     gfx: null,
     gfxCanvas: null,
-    listeners: []
+    listeners: [],
+    follow: false,
+    detectTimer: 0,
+    system: { available: false, active: false, bands: null, lastBands: null, loading: false, lastFetch: 0, lastGoodAt: 0, failures: 0, seq: 0 }
   };
 
   function warn(message) {
@@ -97,7 +100,9 @@
       ambient: state.ambient,
       audible: state.audible,
       source: state.sourceKind,
-      error: state.error
+      error: state.error,
+      systemActive: state.system.active,
+      systemAvailable: state.system.available
     };
   }
 
@@ -126,8 +131,6 @@
       warn("could not stop tracks: " + error.message);
     }
   }
-
-
 
   function ensureLayer() {
     if (state.layer && state.layer.isConnected) return state.layer;
@@ -184,11 +187,21 @@
     } catch (error) {   }
   }
 
+  function resetDisplaySmoothing() {
+    state.displayBands = null;
+    state.peakBands = null;
+    state.hasDisplay = false;
+    state.lastDrawAt = 0;
+  }
+
   function setLayerActive(on) {
     var layer = state.layer || (on ? ensureLayer() : null);
     if (!layer) return;
     layer.classList.toggle("is-active", Boolean(on));
-    if (!on) clearCanvas();
+    if (!on) {
+      resetDisplaySmoothing();
+      clearCanvas();
+    }
   }
 
   function parseColor(value) {
@@ -232,9 +245,17 @@
     }
   }
 
+  function currentFrameData() {
+    var remote = state.system.available && state.system.bands ? state.system.bands : null;
+    if (state.capturing && state.bandData) return state.bandData;
+    if (state.capturing && state.data) return state.data;
+    if (state.ambient) return remote || state.ambientData;
+    return null;
+  }
+
   function drawFrame() {
     var canvas = state.canvas || (state.layer && state.layer.querySelector ? state.layer.querySelector("canvas") : null);
-    var data = state.capturing && state.data ? state.data : (state.ambient ? state.ambientData : null);
+    var data = currentFrameData();
     if (!canvas || !data) return;
     var gfx = contextFor(canvas);
     if (!gfx) return;
@@ -256,31 +277,82 @@
     var barCount = BAR_COUNT;
     var gap = BAR_GAP;
     var barWidth = Math.max(1, (width - gap * (barCount - 1)) / barCount);
-    var step = Math.max(1, Math.floor(data.length / barCount));
+    var step = data.length === barCount ? 1 : Math.max(1, Math.floor(data.length / barCount));
     var light = false;
     try {
       light = doc.documentElement && doc.documentElement.getAttribute("data-theme") === "light";
     } catch (error) {   }
     var accent = themeAccent();
 
+    if (!state.displayBands) state.displayBands = new Float32Array(barCount);
+    if (!state.peakBands) state.peakBands = new Float32Array(barCount);
+    var display = state.displayBands;
+    var peaks = state.peakBands;
+    var frameTime = now();
+    var dt = 0.016;
+    if (state.hasDisplay) {
+      dt = Math.max(0.001, Math.min(0.06, (frameTime - state.lastDrawAt) / 1000));
+    } else {
+      for (var resetIndex = 0; resetIndex < barCount; resetIndex += 1) {
+        display[resetIndex] = 0;
+        peaks[resetIndex] = 0;
+      }
+      state.hasDisplay = true;
+    }
+    state.lastDrawAt = frameTime;
+    var attack = 1 - Math.exp(-dt * 1000 / DISPLAY_ATTACK_MS);
+    var release = 1 - Math.exp(-dt * 1000 / DISPLAY_RELEASE_MS);
+    var capHeight = Math.max(2, Math.min(4, Math.round(barWidth * 0.28)));
+    var peakColor = light
+      ? "rgba(" + accent.r + ", " + accent.g + ", " + accent.b + ", 0.94)"
+      : "rgba(255, 255, 255, 0.94)";
+
     for (var index = 0; index < barCount; index += 1) {
-      var dataIndex = Math.min(data.length - 1, index * step);
-      var value = (data[dataIndex] || 0) / 255;
-      var barHeight = Math.max(4, value * height);
+      var dataIndex = step === 1 ? index : Math.min(data.length - 1, index * step);
+      var target = Math.max(0, Math.min(1, (data[dataIndex] || 0) / 255));
+      var current = display[index];
+      if (Math.abs(target - current) <= DISPLAY_DEADZONE) target = current;
+      if (target > current) current += (target - current) * attack;
+      else current += (target - current) * release;
+      if (current < 0.003) current = 0;
+      display[index] = current;
+      var peak = peaks[index];
+      if (current >= peak) peak = current;
+      else peak = Math.max(current, peak - dt * PEAK_FALL_PER_SECOND);
+      peaks[index] = peak;
+
+      var value = current;
+      var barHeight = Math.max(6, value * height);
       var x = index * (barWidth + gap);
       var y = height - barHeight;
+      var mix = light ? 0.06 + value * 0.08 : 0.10 + value * 0.44;
+      var r = Math.round(accent.r + (255 - accent.r) * mix);
+      var g = Math.round(accent.g + (255 - accent.g) * mix);
+      var b = Math.round(accent.b + (255 - accent.b) * mix);
       var alpha = light
-        ? Math.min(0.42, 0.12 + value * 0.26)
-        : Math.min(0.58, 0.2 + value * 0.36);
+        ? Math.min(0.8, 0.24 + value * 0.56)
+        : Math.min(0.95, 0.26 + value * 0.69);
       try {
-        gfx.fillStyle = "rgba(" + accent.r + ", " + accent.g + ", " + accent.b + ", " + alpha.toFixed(3) + ")";
+        gfx.fillStyle = "rgba(" + r + ", " + g + ", " + b + ", " + alpha.toFixed(3) + ")";
         if (typeof gfx.roundRect === "function" && typeof gfx.beginPath === "function" && typeof gfx.fill === "function") {
-          var radius = Math.min(barWidth / 2, 5, barHeight / 2);
+          var radius = Math.min(barWidth / 2, 6, barHeight / 2);
           gfx.beginPath();
           gfx.roundRect(x, y, barWidth, barHeight, [radius, radius, 0, 0]);
           gfx.fill();
         } else {
           gfx.fillRect(x, y, barWidth, barHeight);
+        }
+        if (peak > 0.04) {
+          var peakHeight = Math.min(height, peak * height);
+          var capY = Math.max(0, height - peakHeight - capHeight - (peak - value > 0.02 ? 2 : 0));
+          gfx.fillStyle = peakColor;
+          if (typeof gfx.roundRect === "function" && typeof gfx.beginPath === "function" && typeof gfx.fill === "function") {
+            gfx.beginPath();
+            gfx.roundRect(x, capY, barWidth, capHeight, [capHeight / 2, capHeight / 2, capHeight / 2, capHeight / 2]);
+            gfx.fill();
+          } else {
+            gfx.fillRect(x, capY, barWidth, capHeight);
+          }
         }
       } catch (error) {
         return;
@@ -300,11 +372,6 @@
     }
   }
 
-
-
-
-
-
   function ambientFrame(time) {
     if (!state.ambientData) state.ambientData = new Uint8Array(BAR_COUNT);
     var seconds = Math.max(0, Number(time) || 0) / 1000;
@@ -322,10 +389,111 @@
     }
   }
 
+  function fetchSystemLevels() {
+    if (!state.follow || state.capturing || doc.hidden) return;
+    if (typeof root.fetch !== "function") return;
+    var system = state.system;
+    var time = now();
+    var gap = system.active ? LEVELS_ACTIVE_INTERVAL : LEVELS_IDLE_INTERVAL;
+    if (system.loading) {
+      if (time - system.lastFetch < LEVELS_TIMEOUT_MS) return;
+      system.loading = false;
+    }
+    if (time - system.lastFetch < gap) return;
+    system.lastFetch = time;
+    system.loading = true;
+    var seq = (system.seq += 1);
+    root.fetch(LEVELS_URL, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }).then(function (response) {
+      if (!response || !response.ok) throw new Error("Audio levels request failed.");
+      return response.json();
+    }).then(function (payload) {
+      if (seq !== system.seq) return;
+      system.loading = false;
+      if (!state.follow || state.capturing) return;
+      system.failures = 0;
+      var wasAvailable = system.available;
+      var wasActive = system.active;
+      var source = payload && payload.available === true && Array.isArray(payload.bands) ? payload.bands : null;
+      if (!source) {
+        if (system.available && system.lastGoodAt && now() - system.lastGoodAt < LEVELS_GRACE_MS) return;
+        system.available = false;
+        system.active = false;
+        system.bands = null;
+        system.lastBands = null;
+        system.lastGoodAt = 0;
+        if (wasAvailable || wasActive) notify();
+        return;
+      }
+      var next = new Uint8Array(BAR_COUNT);
+      for (var index = 0; index < BAR_COUNT; index += 1) {
+        var value = Math.round(Number(source[index]) || 0);
+        next[index] = Math.max(0, Math.min(255, value));
+      }
+      system.available = true;
+      system.active = payload.active === true;
+      system.bands = next;
+      system.lastBands = next;
+      system.lastGoodAt = now();
+      if (wasActive !== system.active || !wasAvailable) notify();
+    }).catch(function (error) {
+      if (seq !== system.seq) return;
+      system.loading = false;
+      if (!state.follow || state.capturing) return;
+      system.failures += 1;
+      if (system.available && system.lastGoodAt && now() - system.lastGoodAt < LEVELS_GRACE_MS) return;
+      if (system.failures < 2) return;
+      var changed = system.available || system.active;
+      system.available = false;
+      system.active = false;
+      system.bands = null;
+      system.lastBands = null;
+      system.lastGoodAt = 0;
+      if (changed) notify();
+    });
+  }
+
+  function detectTick() {
+    if (!state.follow || state.capturing || doc.hidden) return;
+    fetchSystemLevels();
+  }
+
+  function setFollow(enabled) {
+    var next = Boolean(enabled);
+    if (state.follow === next) return;
+    state.follow = next;
+    if (next) {
+      state.system.lastFetch = 0;
+      state.system.failures = 0;
+      state.system.lastGoodAt = 0;
+      state.system.lastBands = null;
+      if (!state.detectTimer && typeof root.setInterval === "function") {
+        state.detectTimer = root.setInterval(detectTick, 200);
+      }
+      detectTick();
+      return;
+    }
+    if (state.detectTimer) {
+      try { root.clearInterval(state.detectTimer); } catch (error) {   }
+      state.detectTimer = 0;
+    }
+    state.system.seq += 1;
+    state.system.loading = false;
+    state.system.failures = 0;
+    state.system.lastGoodAt = 0;
+    state.system.lastBands = null;
+    var changed = state.system.active || state.system.available;
+    state.system.available = false;
+    state.system.active = false;
+    state.system.bands = null;
+    if (changed) notify();
+  }
+
   function scheduleTick() {
     if (state.raf) return;
-
-
     if (!doc.hidden && typeof root.requestAnimationFrame === "function") {
       state.rafType = "raf";
       state.raf = root.requestAnimationFrame(tick);
@@ -366,12 +534,30 @@
         warn("analyser read failed: " + error.message);
         return;
       }
+      if (state.bandRanges) fillCaptureBands(state.data);
+      var loud = false;
+      var measured = false;
+      if (state.wave && typeof state.analyser.getFloatTimeDomainData === "function") {
+        try {
+          state.analyser.getFloatTimeDomainData(state.wave);
+          var sumSq = 0;
+          for (var sampleIndex = 0; sampleIndex < state.wave.length; sampleIndex += 1) {
+            var sample = state.wave[sampleIndex] || 0;
+            sumSq += sample * sample;
+          }
+          var rmsValue = state.wave.length ? Math.sqrt(sumSq / state.wave.length) : 0;
+          loud = rmsValue >= AUDIBLE_THRESHOLD;
+          measured = true;
+        } catch (error) {
+          measured = false;
+        }
+      }
       var total = 0;
       for (var index = 0; index < state.data.length; index += 1) {
         total += state.data[index] || 0;
       }
       var average = state.data.length ? total / state.data.length : 0;
-      var loud = average >= AUDIBLE_THRESHOLD;
+      if (!measured) loud = average >= 4;
       var time = now();
       if (loud) {
         if (!state.loudSince) state.loudSince = time;
@@ -387,6 +573,7 @@
         nextAudible = sustained;
       }
     } else {
+      fetchSystemLevels();
       ambientFrame(now());
       nextAudible = true;
     }
@@ -394,6 +581,43 @@
     state.audible = nextAudible;
     updateVisualizer();
     if (changed) notify();
+  }
+
+  function buildCaptureBands(rate, binCount) {
+    var sampleRate = Number(rate) || 48000;
+    var binHz = sampleRate / Math.max(2, binCount * 2);
+    var fMin = 45;
+    var fMax = Math.min(15000, sampleRate * 0.45);
+    if (fMax <= fMin * 2) fMax = sampleRate * 0.45;
+    var ranges = [];
+    for (var index = 0; index < BAR_COUNT; index += 1) {
+      var f0 = fMin * Math.pow(fMax / fMin, index / BAR_COUNT);
+      var f1 = fMin * Math.pow(fMax / fMin, (index + 1) / BAR_COUNT);
+      var start = Math.floor(f0 / binHz);
+      var end = Math.ceil(f1 / binHz);
+      if (start < 1) start = 1;
+      if (end <= start) end = start + 1;
+      if (start > binCount - 1) start = binCount - 1;
+      if (end > binCount) end = binCount;
+      ranges.push([start, end]);
+    }
+    return ranges;
+  }
+
+  function fillCaptureBands(data) {
+    var ranges = state.bandRanges;
+    if (!ranges) return;
+    if (!state.bandData) state.bandData = new Uint8Array(BAR_COUNT);
+    var out = state.bandData;
+    for (var index = 0; index < BAR_COUNT; index += 1) {
+      var range = ranges[index];
+      var peak = 0;
+      for (var bin = range[0]; bin < range[1]; bin += 1) {
+        var value = data[bin] || 0;
+        if (value > peak) peak = value;
+      }
+      out[index] = peak;
+    }
   }
 
   function addEndedListener(track) {
@@ -424,6 +648,9 @@
     state.inputNode = null;
     state.analyser = null;
     state.data = null;
+    state.wave = null;
+    state.bandData = null;
+    state.bandRanges = null;
     state.lastAudibleAt = 0;
     state.loudSince = 0;
   }
@@ -508,7 +735,6 @@
         throw noAudio;
       }
 
-
       state.stream = stream;
       var AudioContextCtor = audioCtor();
       var context = new AudioContextCtor();
@@ -516,15 +742,24 @@
       var inputNode = context.createMediaStreamSource(stream);
       var analyser = context.createAnalyser();
       analyser.fftSize = FFT_SIZE;
-      if (typeof analyser.smoothingTimeConstant === "number") analyser.smoothingTimeConstant = 0.8;
+      if (typeof analyser.smoothingTimeConstant === "number") analyser.smoothingTimeConstant = 0.55;
+      try {
+        if (typeof analyser.minDecibels === "number") analyser.minDecibels = -88;
+        if (typeof analyser.maxDecibels === "number") analyser.maxDecibels = -16;
+      } catch (error) {   }
       inputNode.connect(analyser);
 
       var binCount = Math.max(1, Number(analyser.frequencyBinCount) || FFT_SIZE / 2);
       state.inputNode = inputNode;
       state.analyser = analyser;
       state.data = new Uint8Array(binCount);
+      state.wave = typeof analyser.getFloatTimeDomainData === "function" ? new Float32Array(analyser.fftSize) : null;
+      state.bandRanges = buildCaptureBands(context.sampleRate, binCount);
+      state.bandData = new Uint8Array(BAR_COUNT);
       state.capturing = true;
       state.starting = false;
+      state.system.seq += 1;
+      state.system.loading = false;
       state.audible = false;
       state.lastAudibleAt = 0;
       state.loudSince = 0;
@@ -578,8 +813,6 @@
     if (active || resumed) notify();
   }
 
-
-
   function setAmbient(active) {
     var next = Boolean(active);
     if (state.ambient === next) return;
@@ -587,6 +820,7 @@
     if (state.capturing) return;
     if (next) {
       var changedOn = resumeAmbient();
+      fetchSystemLevels();
       if (changedOn) notify();
       return;
     }
@@ -605,6 +839,7 @@
     }
     state.mode = next;
     updateVisualizer();
+    if (next === "visualizer") fetchSystemLevels();
   }
 
   function onStateChange(listener) {
@@ -621,11 +856,14 @@
   });
   if (typeof doc.addEventListener === "function") {
     doc.addEventListener("visibilitychange", function () {
-      if (!state.capturing && !state.ambient) return;
-      if (state.raf && state.rafType === "timeout" && !doc.hidden && typeof root.requestAnimationFrame === "function") {
-        cancelLoop();
+      if (!doc.hidden) {
+        if (state.follow && !state.capturing) detectTick();
+        if (!state.capturing && !state.ambient) return;
+        if (state.raf && state.rafType === "timeout" && typeof root.requestAnimationFrame === "function") {
+          cancelLoop();
+        }
+        scheduleTick();
       }
-      scheduleTick();
     });
   }
   root.addEventListener("pagehide", function () {
@@ -638,6 +876,7 @@
     stop: stop,
     setMode: setMode,
     setAmbient: setAmbient,
+    setFollow: setFollow,
     isCapturing: function () { return state.capturing; },
     isAmbient: function () { return state.ambient; },
     isAudible: function () { return state.audible; },

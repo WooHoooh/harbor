@@ -26,6 +26,7 @@ import {
   listConversations,
   renameConversation,
   sendChatMessage,
+  setConversationChangeHook,
   storeChatAttachment,
 } from './conversations.mjs';
 import { getSpawnStatus, spawnAgents } from './spawn.mjs';
@@ -34,6 +35,13 @@ import { deepaiThreadsPath, freebuffAgentsPath } from './paths.mjs';
 import { getWindowsStartupStatus, setWindowsStartup, windowsStartupSupported } from './setup.mjs';
 import { createArtworkResolver } from './media-art.mjs';
 import { applyUpdate, checkForUpdate } from './updater.mjs';
+import { ensureFreebuffMcp, freebuffMcpAutoInstallEnabled, freebuffMcpStatus } from './mcp.mjs';
+import {
+  autoEnsureHarborDependencies,
+  ensureHarborDependencies,
+  harborDependencyStatus,
+  harborDepsAutoInstallEnabled,
+} from './dependencies.mjs';
 import { usageSourceName } from './usage-sources.mjs';
 import { estimateProviderUsageCost } from './pricing.mjs';
 
@@ -191,6 +199,8 @@ function invalidateConversationCache() {
   liveSnapshotCache.invalidate();
   stateLiveSnapshotCache.invalidate();
 }
+
+setConversationChangeHook(invalidateConversationCache);
 
 function acceptsGzip(request) {
   return /\bgzip\b/i.test(String((request && request.headers && request.headers['accept-encoding']) || ''));
@@ -1592,6 +1602,167 @@ function mediaRequest(command, timeoutMs = 4000) {
   });
 }
 
+const AUDIO_LEVELS_SCRIPT = path.join(ROOT, 'scripts', 'audio-levels.ps1');
+const AUDIO_LEVELS_DISABLED = /^(1|true|yes)$/i.test(String(process.env.HARBOR_AUDIO_LEVELS_DISABLED || '').trim());
+const AUDIO_LEVELS_FRESH_MS = 1200;
+const AUDIO_LEVELS_IDLE_MS = 15000;
+const AUDIO_LEVELS_BARS = 48;
+let audioLevelsBridge = null;
+let audioLevelsLastRequestAt = 0;
+let audioLevelsRetryAt = 0;
+let audioLevelsIdleTimer = null;
+let audioLevelsLastError = '';
+
+function audioLevelsUnavailable(reason) {
+  return {
+    ok: true,
+    available: false,
+    active: false,
+    bands: [],
+    rms: 0,
+    platform: process.platform,
+    error: cleanText(reason, 200) || 'Audio levels unavailable.',
+  };
+}
+
+function settleAudioLevelsWaiters(state) {
+  const waiters = state.waiters.splice(0);
+  for (const entry of waiters) {
+    clearTimeout(entry.timer);
+    entry.resolve();
+  }
+}
+
+function stopAudioLevelsBridge() {
+  const state = audioLevelsBridge;
+  audioLevelsBridge = null;
+  if (audioLevelsIdleTimer) {
+    clearInterval(audioLevelsIdleTimer);
+    audioLevelsIdleTimer = null;
+  }
+  if (!state) return;
+  state.alive = false;
+  settleAudioLevelsWaiters(state);
+  try { state.child.kill(); } catch {   }
+}
+
+function ensureAudioLevelsIdleTimer() {
+  if (audioLevelsIdleTimer) return;
+  audioLevelsIdleTimer = setInterval(() => {
+    if (!audioLevelsBridge) return;
+    if (Date.now() - audioLevelsLastRequestAt > AUDIO_LEVELS_IDLE_MS) stopAudioLevelsBridge();
+  }, 5000);
+  if (audioLevelsIdleTimer.unref) audioLevelsIdleTimer.unref();
+}
+
+function getAudioLevelsBridge() {
+  if (process.platform !== 'win32' || AUDIO_LEVELS_DISABLED) return null;
+  if (audioLevelsBridge && audioLevelsBridge.alive) return audioLevelsBridge;
+  if (Date.now() < audioLevelsRetryAt) return null;
+  let child;
+  try {
+    child = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', AUDIO_LEVELS_SCRIPT, '-ParentPid', String(process.pid),
+    ], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  } catch {
+    audioLevelsRetryAt = Date.now() + 15000;
+    return null;
+  }
+  const state = { child, alive: true, buffer: '', latest: null, latestAt: 0, error: '', stderr: '', waiters: [] };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    state.buffer += chunk;
+    if (state.buffer.length > 1024 * 1024) state.buffer = state.buffer.slice(-512 * 1024);
+    let index;
+    while ((index = state.buffer.indexOf('\n')) >= 0) {
+      const line = state.buffer.slice(0, index).trim();
+      state.buffer = state.buffer.slice(index + 1);
+      if (!line) continue;
+      let payload;
+      try { payload = JSON.parse(line); } catch { continue; }
+      if (!payload || typeof payload !== 'object') continue;
+      if (payload.available === true && Array.isArray(payload.bands)) {
+        const bands = [];
+        for (let i = 0; i < AUDIO_LEVELS_BARS; i++) {
+          const value = Number(payload.bands[i]);
+          bands.push(Number.isFinite(value) ? Math.max(0, Math.min(255, Math.round(value))) : 0);
+        }
+        const rms = Number(payload.rms);
+        state.latest = { bands, active: payload.active === true, rms: Number.isFinite(rms) ? rms : 0 };
+        state.latestAt = Date.now();
+        state.error = '';
+        audioLevelsLastError = '';
+        settleAudioLevelsWaiters(state);
+      } else if (payload.recovering === true) {
+        state.error = cleanText(payload.error, 200) || 'Audio output is changing.';
+        audioLevelsLastError = state.error;
+        state.latest = null;
+        state.latestAt = 0;
+        settleAudioLevelsWaiters(state);
+      } else {
+        state.error = cleanText(payload.error, 200) || 'Audio levels unavailable.';
+        audioLevelsLastError = state.error;
+        state.latest = null;
+        state.latestAt = 0;
+        audioLevelsRetryAt = Date.now() + 30000;
+        settleAudioLevelsWaiters(state);
+        try { state.child.kill(); } catch {   }
+      }
+    }
+  });
+  child.stderr.on('data', (chunk) => { state.stderr = (state.stderr + chunk).slice(-2000); });
+  const handleGone = () => {
+    if (!state.alive) return;
+    state.alive = false;
+    if (audioLevelsBridge === state) audioLevelsBridge = null;
+    if (audioLevelsRetryAt < Date.now()) audioLevelsRetryAt = Date.now() + 5000;
+    if (!state.error) state.error = cleanText(state.stderr, 200) || 'Audio levels helper stopped.';
+    if (!audioLevelsLastError) audioLevelsLastError = state.error;
+    settleAudioLevelsWaiters(state);
+  };
+  child.on('error', handleGone);
+  child.on('exit', handleGone);
+  audioLevelsBridge = state;
+  return state;
+}
+
+function waitForAudioLevels(state, timeoutMs) {
+  if (!state || state.latest) return Promise.resolve();
+  return new Promise((resolve) => {
+    const entry = { resolve, timer: null };
+    entry.timer = setTimeout(() => {
+      const index = state.waiters.indexOf(entry);
+      if (index >= 0) state.waiters.splice(index, 1);
+      resolve();
+    }, timeoutMs);
+    if (entry.timer.unref) entry.timer.unref();
+    state.waiters.push(entry);
+  });
+}
+
+function audioLevelsSnapshot() {
+  if (process.platform !== 'win32' || AUDIO_LEVELS_DISABLED) {
+    return audioLevelsUnavailable(AUDIO_LEVELS_DISABLED ? 'Audio level capture is off.' : 'Audio level capture is available on Windows only.');
+  }
+  const bridge = audioLevelsBridge;
+  if (bridge && bridge.latest && Date.now() - bridge.latestAt < AUDIO_LEVELS_FRESH_MS) {
+    return {
+      ok: true,
+      available: true,
+      active: bridge.latest.active === true,
+      bands: bridge.latest.bands,
+      rms: bridge.latest.rms,
+      platform: process.platform,
+    };
+  }
+  if (bridge && bridge.alive) {
+    return { ok: true, available: false, active: false, bands: [], rms: 0, pending: true, platform: process.platform, error: bridge.error || '' };
+  }
+  return audioLevelsUnavailable((bridge && bridge.error) || audioLevelsLastError || 'Audio levels unavailable.');
+}
+
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
   const method = request.method || 'GET';
@@ -1815,6 +1986,51 @@ async function handleApi(request, response, url) {
     return;
   }
 
+  if (pathname === '/api/dependencies' && head) {
+    sendJson(response, 200, {
+      ...harborDependencyStatus(),
+      autoInstall: harborDepsAutoInstallEnabled(),
+    });
+    return;
+  }
+
+  if (pathname === '/api/dependencies/install' && method === 'POST') {
+    try {
+      const result = await ensureHarborDependencies();
+      invalidateStateCache();
+      sendJson(response, 200, result);
+    } catch (error) {
+      sendJson(response, 500, {
+        ok: false,
+        error: cleanText(error && error.message, 240) || 'Could not install Harbor dependencies',
+      });
+    }
+    return;
+  }
+
+  if (pathname === '/api/mcp/freebuff' && head) {
+    sendJson(response, 200, {
+      ok: true,
+      ...freebuffMcpStatus(),
+      autoInstall: freebuffMcpAutoInstallEnabled(),
+    });
+    return;
+  }
+
+  if (pathname === '/api/mcp/freebuff/install' && method === 'POST') {
+    try {
+      const result = await ensureFreebuffMcp();
+      invalidateStateCache();
+      sendJson(response, 200, result);
+    } catch (error) {
+      sendJson(response, 500, {
+        ok: false,
+        error: cleanText(error && error.message, 240) || 'Could not install the Freebuff MCP bridge',
+      });
+    }
+    return;
+  }
+
   if (pathname === '/api/state' && head) {
     sendJson(response, 200, await stateCache.get());
     return;
@@ -1874,7 +2090,7 @@ async function handleApi(request, response, url) {
     } catch (error) {
       const message = cleanText(error && error.message, 300) || 'Could not send the message';
       const status = error instanceof HttpError ? error.status
-        : /required|write a message|too long|only deepai|only deepai, opencode|invalid|not valid|not found|choose|valid model|effort|did not start|was not found|attachment|too many/i.test(message) ? 400 : 502;
+        : /required|write a message|too long|only deepai|only deepai, opencode|invalid|not valid|not found|choose|valid model|effort|did not start|was not found|attachment|too many|wait for/i.test(message) ? 400 : 502;
       sendJson(response, status, { ok: false, error: message });
     }
     return;
@@ -2046,6 +2262,19 @@ async function handleApi(request, response, url) {
     return;
   }
 
+  if (pathname === '/api/audio/levels' && head) {
+    if (process.platform !== 'win32' || AUDIO_LEVELS_DISABLED) {
+      sendJson(response, 200, audioLevelsUnavailable(AUDIO_LEVELS_DISABLED ? 'Audio level capture is off.' : 'Audio level capture is available on Windows only.'));
+      return;
+    }
+    audioLevelsLastRequestAt = Date.now();
+    ensureAudioLevelsIdleTimer();
+    const bridge = getAudioLevelsBridge();
+    if (bridge && !bridge.latest) await waitForAudioLevels(bridge, 1500);
+    sendJson(response, 200, audioLevelsSnapshot());
+    return;
+  }
+
   if (pathname === '/api/agents/spawn' && head) {
     sendJson(response, 200, await getSpawnStatus());
     return;
@@ -2146,7 +2375,7 @@ async function handleApi(request, response, url) {
   }
 
   if (pathname.startsWith('/api/')) {
-    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
+    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/audio/levels', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/dependencies', '/api/dependencies/install', '/api/mcp/freebuff', '/api/mcp/freebuff/install', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
       || deleteProvider) {
       const allowByPath = {
         '/api/version': 'GET, HEAD',
@@ -2171,10 +2400,15 @@ async function handleApi(request, response, url) {
         '/api/media': 'GET, HEAD',
         '/api/media/art': 'GET, HEAD',
         '/api/media/action': 'POST',
+        '/api/audio/levels': 'GET, HEAD',
         '/api/agents/spawn': 'GET, POST',
         '/api/connections': 'GET, POST',
         '/api/providers': 'GET, HEAD',
         '/api/connections/test': 'POST',
+        '/api/dependencies': 'GET, HEAD',
+        '/api/dependencies/install': 'POST',
+        '/api/mcp/freebuff': 'GET, HEAD',
+        '/api/mcp/freebuff/install': 'POST',
         '/api/refresh': 'POST',
         '/api/update/check': 'GET, HEAD',
         '/api/update/apply': 'POST',
@@ -2490,6 +2724,22 @@ async function start() {
     stateCache.refresh().catch(() => {});
     liveSnapshotCache.refresh().catch(() => {});
     conversationsCache.refresh().catch(() => {});
+    void autoEnsureHarborDependencies().then((result) => {
+      if (result && result.changed) {
+        invalidateStateCache();
+        console.log(result.message || 'Harbor dependencies updated.');
+      } else if (result && result.ok === false) {
+        console.error(result.message || 'Harbor dependency install failed.');
+      } else if (result && result.components && result.components.freebuffMcp && result.components.freebuffMcp.installed) {
+        invalidateStateCache();
+        const installed = result.components.freebuffMcp;
+        const version = installed.version ? ` (v${installed.version})` : '';
+        const place = installed.fallback === 'local' ? ' in the Harbor data folder' : '';
+        console.log(`Freebuff MCP bridge installed${version}${place}.`);
+      }
+    }).catch((error) => {
+      console.error(`Harbor dependencies: ${cleanText(error && error.message, 240) || 'install failed'}`);
+    });
   });
 }
 
@@ -2499,6 +2749,7 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`Received ${signal}; shutting down.`);
   stopMediaBridge();
+  stopAudioLevelsBridge();
   server.close(() => {
     process.exit(0);
   });
@@ -2512,6 +2763,9 @@ function shutdown(signal) {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('exit', stopMediaBridge);
+process.on('exit', () => {
+  stopMediaBridge();
+  stopAudioLevelsBridge();
+});
 
 await start();

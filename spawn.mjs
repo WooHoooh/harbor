@@ -7,7 +7,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { homePath } from './paths.mjs';
+import {
+  chatsRootPath,
+  deepaiHelperPath,
+  freebuffContactHelperPath,
+  freebuffLockPath,
+} from './paths.mjs';
+import { createChatFolder, removeEmptyChatFolder } from './chat-folders.mjs';
 
 const PROJECT_CWD = process.cwd();
 
@@ -33,27 +39,12 @@ function clampText(value, max = 300) {
   return value.replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-function helperPath() {
-  return process.env.HARBOR_FREEBUFF_CONTACT
-    || homePath('.agents', 'skills', 'xqc-swarm', 'scripts', 'freebuff-contact.mjs');
-}
-
-function lockPath() {
-  return process.env.HARBOR_FREEBUFF_LOCK
-    || homePath('.agents', 'skills', 'xqc-swarm', '.state', 'freebuff-contact.lock');
-}
-
-function deepaiHelperPath() {
-  return process.env.HARBOR_DEEPAI_HELPER
-    || homePath('.agents', 'skills', 'xqc-swarm', 'scripts', 'deepai-swarm.mjs');
-}
-
 export function freebuffPaths() {
-  return { helper: helperPath(), lock: lockPath(), cwd: PROJECT_CWD };
+  return { helper: freebuffContactHelperPath(), lock: freebuffLockPath(), cwd: chatsRootPath() };
 }
 
 export function deepaiPaths() {
-  return { helper: deepaiHelperPath(), cwd: PROJECT_CWD };
+  return { helper: deepaiHelperPath(), cwd: chatsRootPath() };
 }
 
 function processAlive(pid) {
@@ -68,7 +59,7 @@ function processAlive(pid) {
 
 export function freebuffBusy() {
   try {
-    const info = JSON.parse(fs.readFileSync(lockPath(), 'utf8'));
+    const info = JSON.parse(fs.readFileSync(freebuffLockPath(), 'utf8'));
     if (!info || !Number.isInteger(info.pid)) return false;
     if (!Number.isFinite(info.at) || Date.now() - info.at > FREEBUFF_LOCK_STALE_MS) return false;
     return processAlive(info.pid);
@@ -183,12 +174,12 @@ async function deepaiStatus() {
 
 export async function getSpawnStatus() {
   const busy = freebuffBusy();
-  const helperReady = fs.existsSync(helperPath());
+  const helperReady = fs.existsSync(freebuffContactHelperPath());
   const deepai = await deepaiStatus();
   return {
     ok: true,
     maxAgents: DEEPAI_MAX + FREEBUFF_MAX,
-    projectFolder: PROJECT_CWD.replace(/\\/g, '/'),
+    projectFolder: chatsRootPath().replace(/\\/g, '/'),
     freebuffBusy: busy,
     providers: {
       deepai,
@@ -334,9 +325,9 @@ function buildDeepAiResult(requested, launched, failed, model, effort, notAttemp
 
 async function spawnDeepAi(input, prompt) {
   const helper = deepaiHelperPath();
-  if (!fs.existsSync(helper)) throw new Error('DeepAI helper was not found on this computer.');
+  if (!fs.existsSync(helper)) throw new Error('DeepAI helper was not found on this computer. Set HARBOR_DEEPAI_HELPER to the deepai-swarm.mjs helper.');
   const count = normalizeCount(input.count, 'deepai');
-  const cwd = resolveCwd(input.cwd);
+  const requestedCwd = typeof input.cwd === 'string' && input.cwd.trim() ? resolveCwd(input.cwd) : '';
   const model = normalizeDeepAiModel(input.model);
   const effort = normalizeDeepAiEffort(input.effort);
   const baseTitle = shortTitle(prompt, 56, 'DeepAI agent');
@@ -344,6 +335,7 @@ async function spawnDeepAi(input, prompt) {
   const failed = [];
 
   if (count >= 3) {
+    const cwd = requestedCwd || createChatFolder('deepai', baseTitle);
     const args = [
       'spawn',
       '--prompt', prompt,
@@ -381,6 +373,7 @@ async function spawnDeepAi(input, prompt) {
     if (!launched.length && !failed.length) {
       failed.push(failedEntry('deepai', helperError(result, parsed, 'DeepAI did not start the agents in time.'), baseTitle));
     }
+    if (!launched.length && !requestedCwd) removeEmptyChatFolder(cwd);
     const notAttempted = Number.isFinite(Number(parsed && parsed.notAttempted)) ? Math.max(0, Math.floor(Number(parsed.notAttempted))) : 0;
     return buildDeepAiResult(count, launched, failed, model, effort, notAttempted);
   }
@@ -389,8 +382,10 @@ async function spawnDeepAi(input, prompt) {
     const title = count === 1
       ? baseTitle
       : baseTitle.slice(0, 52) + ' ' + (index + 1) + '/' + count;
+    const cwd = requestedCwd || createChatFolder('deepai', title);
     const one = await launchDeepAiOne(helper, { prompt, title, model, effort, cwd });
     if (!one.ok) {
+      if (!requestedCwd) removeEmptyChatFolder(cwd);
       failed.push(failedEntry('deepai', one.error, title));
       break;
     }
@@ -411,10 +406,11 @@ async function spawnDeepAi(input, prompt) {
 
 async function spawnFreebuff(input, prompt) {
   const count = normalizeCount(input.count, 'freebuff');
-  const cwd = resolveCwd(input.cwd);
+  const explicitCwd = typeof input.cwd === 'string' && input.cwd.trim() ? resolveCwd(input.cwd) : '';
 
-  if (!fs.existsSync(helperPath())) {
-    throw new Error('Freebuff contact helper was not found on this computer.');
+  const helper = freebuffContactHelperPath();
+  if (!fs.existsSync(helper)) {
+    throw new Error('Freebuff contact helper was not found on this computer. Set HARBOR_FREEBUFF_CONTACT to the freebuff-contact.mjs helper.');
   }
   if (freebuffBusy()) {
     throw new Error('A Freebuff task is already running. Wait for it to finish before spawning another Freebuff agent.');
@@ -422,15 +418,17 @@ async function spawnFreebuff(input, prompt) {
 
   const title = shortTitle(prompt, 56);
   const taskPrompt = freebuffTaskPrompt(prompt);
+  const cwd = explicitCwd || createChatFolder('freebuff', title);
   let child;
   try {
-    child = spawn(process.execPath, [helperPath(), 'run', '--prompt', taskPrompt, '--cwd', cwd], {
+    child = spawn(process.execPath, [helper, 'run', '--prompt', taskPrompt, '--cwd', cwd], {
       cwd: PROJECT_CWD,
       detached: true,
       windowsHide: true,
       stdio: 'ignore',
     });
   } catch (error) {
+    if (!explicitCwd) removeEmptyChatFolder(cwd);
     return {
       ok: false,
       requested: count,

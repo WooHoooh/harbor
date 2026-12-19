@@ -12,14 +12,14 @@ import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { deepaiThreadsPath, freebuffAgentsPath } from '../paths.mjs';
 
 const PS_TIMEOUT_MS = 4000;
 const MAX_COMMAND_CHARS = 200;
 const MAX_STATE_BYTES = 4 * 1024 * 1024;
 
-const stateDir = () => path.join(homedir(), '.agents', 'skills', 'xqc-swarm', '.state');
-const deepAIThreadsFile = () => path.join(stateDir(), 'deepai-threads.json');
-const freebuffAgentsFile = () => path.join(stateDir(), 'freebuff-agents.json');
+const deepAIThreadsFile = () => deepaiThreadsPath();
+const freebuffAgentsFile = () => freebuffAgentsPath();
 
 const PS_QUERY = [
   'Get-CimInstance Win32_Process',

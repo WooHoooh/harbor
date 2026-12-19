@@ -2,22 +2,107 @@
 
 Harbor is a local dashboard for AI coding agents. It reads state already on
 this machine and shows running agents, token usage, models, provider connections
-and limits on one page. It uses Node built-ins only: no dependencies, build step
-or package manifest.
+and limits on one page. It uses Node built-ins only: no runtime dependencies and
+no build step. The small `package.json` only holds metadata and start/test
+scripts.
 
-The server binds to loopback by default; LAN access is opt-in. Harbor makes no
-outbound request except Test connection, the update check/install (which also
-installs the Freebuff MCP bridge with npm when it is missing), and the Freebuff
-usage lookup.
+The server binds to loopback by default; LAN access is opt-in. Harbor sends
+network requests only for features that need them: model discovery and chat for
+providers you configure, Test connection, now-playing cover art lookup, the
+update check/install, dependency installs when a tool is missing (the Harbor
+skill, Freebuff CLI, Freebuff MCP bridge, and DeepAI Code, at startup or from
+Settings), and the Freebuff usage lookup.
 
 The app is locked until you enter the PIN. Before login it shows only the lock
 screen, and every `/api` route except the auth endpoints returns `401`.
 
-Repository: <https://github.com/prsevend/harbor>
+Repository: <https://github.com/prsevend/harbor> · License: MIT
+
+## Requirements
+
+- Node 26 or newer.
+- A modern browser.
+- Optional local coding apps for local providers. A fresh clone starts with
+  the server, Settings, custom provider chat, and file collectors for data
+  that exists on your machine. Harbor bundles the Harbor skill (`skills/harbor`)
+  and can install the Freebuff CLI, the Freebuff MCP bridge, and DeepAI Code
+  when they are missing. Harbor does not bundle OpenCode, Claude, or Codex.
+  Freebuff and DeepAI sign-in stay in their own apps.
+
+### Platform support
+
+- Windows 10/11: full feature set. Process scanning, the now-playing widget,
+  background audio spectrum, Windows sign-in startup, and the PowerShell restart
+  scripts are Windows-only.
+- macOS and Linux: the server, dashboard, Settings, custom provider chat, and
+  file-based collectors run. Windows-only panels stay empty or say they are
+  unavailable, and live agent detection uses state files alone.
+- Bun is only needed for `ccusage` token totals. zstd or Node zstd support is
+  needed for compressed DeepAI logs. Freebuff live totals use the OS keychain
+  and the Freebuff CLI. Missing optional tools give a note or estimate instead
+  of stopping Harbor.
+
+### Harbor skill and coding dependencies
+
+Harbor bundles the **Harbor skill** in `skills/harbor/`. It is the renamed
+`xqc-swarm` skill. The skill runs role agents as separate DeepAI Code
+conversations and hands single tasks to the Freebuff CLI through the
+`freebuff-mcp` bridge. Its helper scripts need only Node.
+
+The installer copies the skill to `~/.agents/skills/harbor`, renames an old
+`~/.agents/skills/xqc-swarm` folder and keeps its `.state` files, updates
+`xqc-swarm` mentions in `~/.agents/AGENTS.md`, the `freebuff` skill, DeepAI
+Code's generated `AGENTS.md` copies, and DeepAI Code cache files, and registers
+the `harbor` and `freebuff` MCP servers in `~/.agents/mcp.json`. It removes the
+old `xqc-swarm` MCP entry.
+
+Harbor checks the dependencies at startup and installs missing pieces in the
+background. Open **Settings > Harbor skill and dependencies > Install
+dependencies** to run the same checks and installs on demand. The installer
+runs these steps:
+
+- **Harbor skill**: copies `skills/harbor/` and updates the MCP config.
+- **Freebuff CLI**: runs `npm install --global freebuff@latest` when
+  `freebuff` is missing. Run `freebuff login` once after install.
+- **Freebuff MCP bridge**: runs `npm install --global freebuff-mcp@latest`. If
+  the global install fails, Harbor installs the bridge under `<data>/mcp` for
+  the current user and remembers the path in `data/mcp-bridge.json`.
+- **DeepAI Code**: downloads and runs the official DeepAI Code installer on
+  Windows, installs the disk image on macOS, and installs the official
+  AppImage to `~/.local/bin/deepai-code` on Linux. Open DeepAI Code once and
+  sign in.
+
+Set `HARBOR_DEPS_AUTO_INSTALL=0` to skip the extra startup installs (skill,
+Freebuff CLI, DeepAI Code). Set `HARBOR_MCP_AUTO_INSTALL=0` to skip the
+Freebuff MCP bridge install, or set `HARBOR_FREEBUFF_BRIDGE` to use a bridge
+path you manage. The Freebuff card still shows an Install MCP button while the
+bridge is missing. `POST /api/dependencies/install` runs all steps, and
+`GET /api/dependencies` reports their status.
+
+The helper paths default to `~/.agents/skills/harbor/`. Harbor falls back to
+an existing `~/.agents/skills/xqc-swarm/` folder until it is renamed. Set these
+variables when your files live in another folder:
+
+| Variable | Used for | Default path |
+| --- | --- | --- |
+| `HARBOR_SKILL_DIR` | Harbor skill folder | `~/.agents/skills/harbor` |
+| `HARBOR_AGENTS_MCP` | Agent MCP config | `~/.agents/mcp.json` |
+| `HARBOR_DEEPAI_APP` | DeepAI Code desktop executable | Platform default |
+| `HARBOR_DEEPAI_HELPER` | DeepAI chat, titles, and agent spawn (`deepai-swarm.mjs`) | `~/.agents/skills/harbor/scripts/deepai-swarm.mjs` |
+| `HARBOR_FREEBUFF_CONTACT` | Freebuff agent spawn (`freebuff-contact.mjs`) | `~/.agents/skills/harbor/scripts/freebuff-contact.mjs` |
+| `HARBOR_FREEBUFF_LOCK` | Freebuff spawn lock file | `~/.agents/skills/harbor/.state/freebuff-contact.lock` |
+
+Freebuff chat uses the Freebuff CLI and the npm `freebuff-mcp` bridge. Harbor
+looks for the Freebuff CLI at `~/.config/manicode/freebuff.exe` on Windows,
+`~/.config/manicode/freebuff` on macOS/Linux, in the npm global folder, on
+`PATH`, or at `HARBOR_FREEBUFF_CLI`. OpenCode chat uses the OpenCode CLI
+(`HARBOR_OPENCODE_EXE`) and its local database or a saved key. Custom providers
+added in Settings need no local helper. They call the base URL you save with
+the OpenAI or Anthropic SDK shape.
 
 ## Start
 
-Requires Node 26 or newer. Get the files from GitHub and start the server:
+Get the files from GitHub and start the server:
 
 ```sh
 git clone https://github.com/prsevend/harbor.git
@@ -211,15 +296,37 @@ the composer is one toolbar row. Sessions and usage open in a slide-in drawer.
 On narrow screens and short landscape viewports the layout stacks and keeps
 the composer reachable.
 
-Chat can run DeepAI models and Freebuff models. The model picker lists both,
-with effort where the provider supports it. Select-like controls use custom
-dropdowns instead of native `<select>` elements.
+Chat can run DeepAI, OpenCode, Freebuff and custom provider models. The model
+picker lists each provider that is set up, with effort where the provider
+supports it. Custom providers use the OpenAI SDK (`/chat/completions`) or the
+Anthropic SDK (`/v1/messages`); their chat list is stored in
+`data/custom-chats.json` on this machine. Harbor loads custom models from the
+provider's models endpoint. If that endpoint is blocked (for example an IP
+allowlist error) or returns no chat models, Harbor tries the gateway's public
+`/api/pricing` list and shows the API error under the model picker in Chat.
+Select-like controls use custom dropdowns instead of native `<select>` elements.
+
+New DeepAI and Freebuff chats get their own working folder under
+`HarborChats`, next to the Harbor folder (on this computer,
+`C:\Users\flsyz\HarborChats\deepai\<chat>` and
+`C:\Users\flsyz\HarborChats\freebuff\<chat>`). Agents start in that folder, so
+they do not work in the Harbor app folder. Set `HARBOR_CHATS_DIR` to use a
+different base folder. Chats that already exist keep their current folder.
+DeepAI replies shown in Harbor have advertising and tracking links removed
+(such as `trygravity.ai` click links), along with the broken sign-up label left
+by the removed link. When a new DeepAI chat starts without a custom title,
+Harbor asks DeepAI to generate a title from the conversation through the local
+MCP `regenerate_title` action. The first message stays as the fallback title
+if title generation is unavailable. If you scroll up while a reply is still
+running, new tool activity stays in place and does not move your view. Scroll
+back to the bottom or press Jump to latest to follow new output again.
 
 The `+` button in the composer and on the new-chat form attaches files such as
-PNG, DOCX, PDF and text. Files upload to `data/uploads/` (12MB each, 8 per
-message) and their local paths are added to the prompt so the agent can read
-them. Files are stored only on this machine; nothing is sent until you press
-Send or Start chat.
+PNG, DOCX, PDF and text. You can also paste an image into the chat box or drag
+and drop files onto it. Images show a thumbnail in the attachment tray. Files
+upload to `data/uploads/` (12MB each, 8 per message) and their local paths are
+added to the prompt so the agent can read them. Files are stored only on this
+machine; nothing is sent until you press Send or Start chat.
 
 While a reply is running, the composer stays open. Press Enter or the Queue
 button to queue a message above the composer; the queue is saved in this
@@ -228,22 +335,26 @@ Delete, and Clear all removes the queue. Send now interrupts a running reply
 and sends that message at once. Use Interrupt to stop the running reply
 without sending the queue. Queued messages send one at a time when the reply
 finishes; after Interrupt the queue waits until you send a message or press
-Send now. Interrupt stops DeepAI and OpenCode replies; Freebuff replies cannot
-be interrupted from Harbor yet.
+Send now. Interrupt stops DeepAI, OpenCode and custom provider replies;
+Freebuff replies cannot be interrupted from Harbor yet. Custom provider
+messages send text attachments inline when the file is text. PNG, JPG, GIF and
+WebP images up to 5MB each are sent as image blocks, so the model must accept
+image input. Other files are not sent to the API provider.
 
 ## + Agents
 
 `+ Agents` (the Agents button in Chat, or Alt+A) spawns DeepAI agents or a
 Freebuff task and shows the started chats and any failures.
 
-- **DeepAI** starts real DeepAI Code chats in the local app, in this project
-  folder. Pick 1 to 10 agents, a model and an effort. Count 1 or 2 starts
-  separate chats; count 3 to 10 starts a role team through the xqc-swarm helper
-  (`deepai-swarm.mjs`). Up to 10 DeepAI agents run at once. Each started chat
-  has an Open chat button and also appears in Chat. The dialog shows the app
-  status and free slots before you spawn.
-- **Freebuff** starts one local Freebuff task at a time. The chat appears in
-  Chat when Freebuff creates it.
+- **DeepAI** starts real DeepAI Code chats in the local app. Each chat or
+  role team gets a new folder under `HarborChats`. Pick 1 to 10 agents, a model
+  and an effort. Count 1 or 2 starts separate chats; count 3 to 10 starts a
+  role team through the Harbor skill helper (`deepai-swarm.mjs`). Up to 10 DeepAI
+  agents run at once. Each started chat has an Open chat button and also
+  appears in Chat. The dialog shows the app status and free slots before you
+  spawn.
+- **Freebuff** starts one local Freebuff task at a time in a new folder under
+  `HarborChats`. The chat appears in Chat when Freebuff creates it.
 
 OpenCode is not offered in `+ Agents`.
 
@@ -252,16 +363,23 @@ OpenCode is not offered in `+ Agents`.
 The page background is a Vanta.js dots field. Vanta and its renderer are
 vendored under `public/vendor/` and loaded from disk; there is no CDN request.
 The theme switch is in Settings. The audio equalizer (48 bars) uses the active
-theme's accent colour. Auto equalizer is on by default. It follows the
-now-playing media session automatically: when a track plays in Helium, Spotify
-or another app that publishes to the Windows media session, Harbor switches
-from the dots background to animated equalizer bars, then back to dots when
-playback pauses or stops. No tab sharing is needed for that. The media session
-reports playback state, not audio samples. For bars driven by the live audio
-level, start listening from Settings > Themes > Audio and pick Tab or screen
-audio or Microphone. With Tab or screen audio, the browser shows its own
-sharing bar while Harbor listens; a web page cannot hide that bar. Use Stop
-sharing in the bar or Stop listening in Harbor to end capture. Turn Auto
+theme's accent colour. Auto equalizer is on by default. On Windows, Harbor
+reads the real sound output of this computer with WASAPI loopback and draws 48
+frequency bands from it at 60 frames per second. Each bar uses bright accent
+highlights, smoothed attacks, slow releases and held peak caps so spikes stand
+out and fall smoothly. Harbor samples the helper at a steady rate and keeps the
+last levels for up to 1.4 seconds during short gaps instead of flashing to the
+animated fallback. The bars follow the music in Helium, Spotify or any
+other app, and also sound that has no media session. Harbor keeps only the
+spectrum levels; it does not record audio. The helper starts when a browser
+uses the audio background and stops after 15 seconds without requests. Set
+HARBOR_AUDIO_LEVELS_DISABLED=1 to turn it off. On other systems, or when
+loopback capture is unavailable, the bars fall back to the now-playing media
+session and an animated pattern. For live capture from a tab, screen or
+microphone, start listening from Settings > Themes > Audio and pick Tab or
+screen audio or Microphone. With Tab or screen audio, the browser shows its
+own sharing bar while Harbor listens; a web page cannot hide that bar. Use
+Stop sharing in the bar or Stop listening in Harbor to end capture. Turn Auto
 equalizer off in the Audio menu or the audio background controls to keep dots
 until you choose Equalizer. Picking Dots while sound plays also turns Auto
 equalizer off. The audio button in the top bar, and the same button inside
@@ -281,6 +399,11 @@ usage-model-rates.json. Any other provider without a reported USD cost is
 estimated at its own model API list prices. Reported costs from local providers
 and ccusage are used when present. Provider rows show each contribution and
 mark estimated values.
+
+The Usage token chart has quick ranges (1D, 7D, Months, 90D, Years) and a
+Custom range with From and To dates. Custom ranges use UTC days and allow up to
+731 days. Reversed dates adjust themselves, and the chart, totals, average and
+provider breakdown all use the selected dates.
 
 The chat page uses an opaque reading surface in plain style; when the audio
 background is active, the Chat surface turns translucent so the bars and dots
@@ -317,11 +440,16 @@ variable to point at another location.
   `HARBOR_OPENCODE_EXE`). Read-only; it is not a `+ Agents` target.
 - DeepAI: `~/.deepai-code/userdata/statev2.sqlite` (`HARBOR_DEEPAI_DB`,
   `HARBOR_DEEPAI_PI_DIR`, `HARBOR_DEEPAI_DSH_DIR`, `HARBOR_DEEPAI_THREADS`,
-  `HARBOR_DEEPAI_RUNTIME`, `HARBOR_DEEPAI_ACCOUNT`, `HARBOR_DEEPAI_MODELS_JSON`).
+  `HARBOR_DEEPAI_RUNTIME`, `HARBOR_DEEPAI_AUTH`, `HARBOR_DEEPAI_HELPER`,
+  `HARBOR_DEEPAI_APP`, `HARBOR_DEEPAI_ACCOUNT`, `HARBOR_DEEPAI_MODELS_JSON`).
+- Chat folders: `HarborChats/` next to the Harbor folder (`HARBOR_CHATS_DIR`).
 - Freebuff: `~/.config/manicode/` and its local agent state
   (`HARBOR_MANICODE_DIR`, `HARBOR_FREEBUFF_AGENTS`, `HARBOR_FREEBUFF_BRIDGE`,
-  `HARBOR_FREEBUFF_CLI`, `HARBOR_FREEBUFF_METADATA`, `HARBOR_FREEBUFF_PACKAGE`,
-  `HARBOR_FREEBUFF_DESKTOP_STATE`). Freebuff Total
+  `HARBOR_FREEBUFF_CLI`, `HARBOR_FREEBUFF_CONTACT`, `HARBOR_FREEBUFF_LOCK`,
+  `HARBOR_FREEBUFF_METADATA`, `HARBOR_FREEBUFF_PACKAGE`,
+  `HARBOR_FREEBUFF_DESKTOP_STATE`, `HARBOR_FREEBUFF_MCP_DIR`,
+  `HARBOR_MCP_AUTO_INSTALL`, `HARBOR_DEPS_AUTO_INSTALL`, `HARBOR_SKILL_DIR`,
+  `HARBOR_AGENTS_MCP`). Freebuff Total
   tokens and the daily usage chart use live account lifetime totals that
   combine Freebuff Desktop, CLI and web usage (with saved USD, peak day,
   current and longest streak, and recent 7 days). Local CLI chat/log estimates
@@ -363,9 +491,14 @@ Add provider to choose an inactive built-in or add a custom one.
 - OpenCode: save an API key and base URL, or rely on the local database.
 - Other detected sources: read from their local files; there is no key field.
 - DeepAI and Freebuff: detected from their local runtime; there is no key field.
+  When the Freebuff MCP bridge is missing, the Freebuff card has an Install MCP
+  button that runs the bridge install and refreshes the connection. The Harbor
+  skill and dependencies card checks and installs the skill, Freebuff CLI,
+  Freebuff MCP bridge, and DeepAI Code.
 - Custom providers: choose the OpenAI SDK or the Anthropic SDK, give a name,
   an optional base URL, and an optional API key. A custom provider never needs
-  a key.
+  a key. Saved custom providers appear in the Chat model picker with the chat
+  models their API lists.
 
 Connections are stored in `data/connections.json` with owner-only permissions.
 Set `HARBOR_DATA_DIR` to use another data directory. Version 1 stores load as
@@ -380,16 +513,24 @@ Test connection asks the server to check the provider. Claude, Codex and
 OpenCode call that provider's `/v1/models` endpoint, using the saved base URL or
 the provider default. DeepAI and Freebuff checks stay local. Custom providers
 call `/models` for OpenAI SDK or `/v1/models` for Anthropic SDK, without a key
-when none is saved. Those connection checks, the update check (and the npm
-install of the Freebuff MCP bridge during an update), and the Freebuff usage
-lookup are the only outbound requests Harbor makes.
+when none is saved. Chat and model discovery make outbound requests to the
+custom provider base URL you save (and to its public `/api/pricing` list when
+the models endpoint fails). Those requests, connection checks, the update
+check, dependency installs (npm for the Freebuff CLI and MCP bridge, the
+official DeepAI Code installer download, at startup, from Settings, or during
+an update), and the Freebuff usage lookup are the only outbound requests Harbor
+makes.
 
 The update button checks `prsevend/harbor` on GitHub and copies the newer
 release over the install while skipping `data/`, `.git/`, `node_modules/`, and
-`.env*` files. After copying, it runs `npm install --global freebuff-mcp@latest`
-when the Freebuff MCP bridge is missing, so agent spawning keeps working after
-an update. Restart Harbor after an update. To install the bridge manually, run
-the same npm command in a terminal.
+`.env*` files. After copying, it updates the bundled Harbor skill and runs
+`npm install --global freebuff-mcp@latest` when the Freebuff MCP bridge is
+missing, so Freebuff chat, the Harbor skill, and agent spawning keep working
+after an update. Harbor runs the same checks at startup when pieces are
+missing. If needed, it installs the bridge under `<data>/mcp` for the current
+user, then remembers the path in `data/mcp-bridge.json`. Restart Harbor after
+an update. To install the bridge manually, run the same npm command in a
+terminal or use the Install MCP button in Settings.
 
 ## Privacy
 
@@ -403,9 +544,12 @@ the same npm command in a terminal.
 - Freebuff account activity is read through the local CLI sign-in. Harbor never
   stores or displays credentials.
 - Runtime state lives in `data/` (PIN hash, connections, caches, logs,
-  uploads). `.gitignore` excludes `data/*` except `data/.gitkeep`, `.env*` files
-  and `tools/cloudflared.exe`. Never commit `data/auth.json` or
-  `data/connections.json`.
+  uploads, custom provider chats, and the optional local Freebuff MCP bridge in
+  `data/mcp` with its path in `data/mcp-bridge.json`). `.gitignore` excludes `data/*` except
+  `data/.gitkeep`, `.env*` files and `tools/cloudflared.exe`. Never commit
+  `data/auth.json`, `data/connections.json` or `data/custom-chats.json`.
+- Custom provider chats send your messages and saved API key directly to the
+  provider base URL you configure. Harbor does not proxy them elsewhere.
 - No analytics, telemetry, CDN assets or remote fonts.
 
 ## API
@@ -432,14 +576,17 @@ unlocked session.
 | `/api/connections` | POST | Save a provider connection |
 | `/api/connections/:id` | DELETE | Remove a saved connection |
 | `/api/connections/test` | POST | Test one provider |
-| `/api/providers` | GET | All built-in and custom provider metadata, including inactive built-ins |
+| `/api/mcp/freebuff` | GET | Freebuff MCP bridge status, version, path and whether automatic install is on |
+| `/api/mcp/freebuff/install` | POST | Install the Freebuff MCP bridge with npm if it is missing |
+| `/api/providers` | GET | All built-in and custom provider metadata, including inactive built-ins and custom model lists |
 | `/api/chat/upload` | POST | Upload one chat attachment (`?name=` plus raw body, 12MB max) to `data/uploads/` |
 | `/api/chat/send` | POST | Send a chat message, with optional `attachments` metadata |
-| `/api/chat/interrupt` | POST | Stop a running DeepAI or OpenCode reply |
+| `/api/chat/interrupt` | POST | Stop a running DeepAI, OpenCode or custom provider reply |
 | `/api/chat/new` | POST | Start a chat, with optional `attachments` metadata |
 | `/api/media` | GET | Now-playing session from the Windows media session (title, artist, album, state, timing, controls) |
 | `/api/media/art` | GET | Inline cover art data URL for `?title=` and `&artist=` (cached, looked up on YouTube Music with iTunes fallback) |
 | `/api/media/action` | POST | Media control: `{ action: "playpause" | "previous" | "next" }` |
+| `/api/audio/levels` | GET | Real system audio spectrum (48 bands, 0-255) for the background equalizer (Windows; authenticated) |
 | `/api/agents/spawn` | GET | Spawn status for DeepAI and Freebuff (helpers, app, free slots, busy) |
 | `/api/agents/spawn` | POST | Spawn agents: `{ provider, prompt, count?, model?, effort? }` |
 | `/api/refresh` | POST | Clear the collector cache and rebuild state |
@@ -455,23 +602,47 @@ restore a built-in or existing custom provider. To add one, send
 `{ name, mode: "apiKey"|"local", baseUrl?, apiKey? }`. The response is
 `{ ok: true, connection }`; keys appear only as `maskedKey`. Custom provider
 checks request `GET {baseUrl}/models` with a bearer key when one is saved, and
-time out after 8 seconds.
+time out after 8 seconds. `/api/providers` returns custom providers with
+`models`, `modelsError` and `modelsSource`; model lists are cached for five
+minutes. Custom chat send and model switch calls use the same provider id and
+thread id as built-in chats; new custom chats get ids that start with
+`custom-`.
+
+## Development
+
+```sh
+npm test
+npm start
+```
+
+`npm test` uses Node's built-in test runner and local fake HTTP servers. It
+covers custom provider model discovery and chat, helper path overrides and
+missing-helper errors, Freebuff MCP bridge installation and fallback install,
+server startup/auth/custom chat/MCP routes, and syntax checks for server and
+browser files. CI runs the same tests on Ubuntu and Windows with Node 26
+(`.github/workflows/ci.yml`). See `CONTRIBUTING.md` for guidelines.
 
 ## Files
 
 | Path | Role |
 | --- | --- |
 | `server.mjs` | HTTP server, static files, JSON API, auth gate, setup routes |
+| `LICENSE` | MIT license |
+| `package.json`, `CONTRIBUTING.md` | Start/test scripts, Node requirement, and contribution guide |
+| `test/` | Node test suite with fake provider servers |
+| `.github/workflows/ci.yml`, `.github/ISSUE_TEMPLATE/` | CI workflow and issue forms |
 | `paths.mjs` | Per-user default paths with `HARBOR_*` environment overrides |
 | `setup.mjs` | Windows startup helper bridge (status, enable, disable) |
 | `connections.mjs`, `catalog.mjs` | Connections and model catalog |
-| `updater.mjs`, `mcp.mjs` | Harbor release update and Freebuff MCP bridge install |
+| `chat-folders.mjs` | Creates one working folder per new chat under `HarborChats` |
+| `updater.mjs`, `mcp.mjs` | Harbor release update and Freebuff MCP bridge install (global npm, then user folder fallback) |
 | `collectors/*.mjs` | Provider snapshots and live discovery |
 | `public/` | Dashboard HTML, CSS, JavaScript |
 | `public/setup.html`, `setup.css`, `setup.js` | Browser first-run setup page at `/setup` |
 | `public/vendor/` | Vendored Vanta.js dots background |
 | `media-art.mjs` | Cover art lookup and inline image fetch for the now-playing widget |
 | `scripts/media-session.ps1` | Windows media session bridge (status, controls) |
+| `scripts/audio-levels.ps1` | Windows loopback audio spectrum helper for the background equalizer |
 | `scripts/set-pin.mjs` | Set or reset the PIN, devices and sessions (command line) |
 | `scripts/windows-startup.ps1`, `scripts/start-hidden.vbs` | Optional Windows sign-in startup entry (asks for UAC) and hidden launcher |
 | `scripts/restart-harbor.ps1`, `restart-lan.cmd`, `harbor-lan.bat` | Windows: stop stale `node server.mjs` listeners on port 5573 and restart Harbor (`harbor-lan.bat` for LAN) |
@@ -484,7 +655,14 @@ time out after 8 seconds.
 - Default paths use the current user's home folder. Alternate install paths
   need the matching `HARBOR_*` environment variables. Process scanning is
   Windows only; elsewhere live detection uses state files alone. Start with
-  Windows is Windows only.
+  Windows is Windows only. DeepAI and Freebuff agent helpers are optional local
+  scripts and are not included in this repository; without them those providers
+  are hidden from Chat or report the missing helper. A fresh clone shows only
+  providers whose runtime and helper are present, plus custom providers you add.
+  Harbor installs the Freebuff MCP bridge with npm when it is missing; Freebuff
+  Desktop or the Freebuff CLI must already be on the computer for Freebuff chat
+  itself. If npm cannot install the bridge, the Freebuff card shows the error and
+  you can set `HARBOR_FREEBUFF_BRIDGE` to an existing copy.
 - This is a view of local state. It cannot recover conversation history that was
   never written locally; Freebuff usage totals come from the live lookup.
 - Log formats change. A collector can return partial data or an error note.

@@ -1,0 +1,23 @@
+{
+  "name": "harbor",
+  "version": "1.0.0",
+  "description": "Local dashboard for AI coding agents: running agents, token usage, models, provider connections, limits, and chat.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prsevend/harbor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/prsevend/harbor/issues"
+  },
+  "homepage": "https://github.com/prsevend/harbor#readme"
+}

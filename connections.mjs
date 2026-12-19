@@ -3,35 +3,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectInstalledProviders } from './detect.mjs';
 import { USAGE_SOURCES } from './usage-sources.mjs';
+import { freebuffMcpStatus } from './mcp.mjs';
 import {
-  appDataPath,
+  deepaiHelperPath,
   envPath,
-  freebuffBridgePath,
   freebuffCliPath,
+  freebuffContactHelperPath,
   homePath,
   manicodeDir,
   opencodeDbPath,
+  opencodeExePath,
 } from './paths.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(String(process.env.HARBOR_DATA_DIR || path.join(ROOT, 'data')));
 const STORE_PATH = path.join(DATA_DIR, 'connections.json');
 
-const DEEPAI_RUNTIME_PATH = envPath(
-  'HARBOR_DEEPAI_RUNTIME',
-  homePath('.deepai-code', 'userdata', 'server-runtime.json'),
-);
-const OPENCODE_DB_PATH = opencodeDbPath();
-const FREEBUFF_EXE_PATH = freebuffCliPath();
-const FREEBUFF_METADATA_PATH = envPath(
-  'HARBOR_FREEBUFF_METADATA',
-  path.join(manicodeDir(), 'freebuff-metadata.json'),
-);
-const FREEBUFF_CLI_PATH = freebuffBridgePath();
-const FREEBUFF_PACKAGE_PATH = envPath(
-  'HARBOR_FREEBUFF_PACKAGE',
-  appDataPath('npm', 'node_modules', 'freebuff-mcp', 'package.json'),
-);
+function deepAiRuntimePath() {
+  return envPath('HARBOR_DEEPAI_RUNTIME', homePath('.deepai-code', 'userdata', 'server-runtime.json'));
+}
+
+function freebuffMetadataPath() {
+  return envPath('HARBOR_FREEBUFF_METADATA', path.join(manicodeDir(), 'freebuff-metadata.json'));
+}
 
 const BASE_PROVIDERS = [
   { id: 'claude', name: 'Claude', mode: 'apiKey' },
@@ -224,9 +218,9 @@ async function fileExists(filePath) {
   }
 }
 
-async function readFreebuffVersion() {
+async function readFreebuffVersion(packagePath) {
   try {
-    const parsed = JSON.parse(await readFile(FREEBUFF_METADATA_PATH, 'utf8'));
+    const parsed = JSON.parse(await readFile(freebuffMetadataPath(), 'utf8'));
     if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
       return cleanText(parsed.version, 40);
     }
@@ -234,24 +228,27 @@ async function readFreebuffVersion() {
 
   }
 
-  try {
-    const parsed = JSON.parse(await readFile(FREEBUFF_PACKAGE_PATH, 'utf8'));
-    if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
-      return cleanText(parsed.version, 40);
-    }
-  } catch {
+  if (packagePath) {
+    try {
+      const parsed = JSON.parse(await readFile(packagePath, 'utf8'));
+      if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
+        return cleanText(parsed.version, 40);
+      }
+    } catch {
 
+    }
   }
 
   return null;
 }
 
 async function readDeepAiRuntime() {
-  const exists = await fileExists(DEEPAI_RUNTIME_PATH);
+  const runtimePath = deepAiRuntimePath();
+  const exists = await fileExists(runtimePath);
   if (!exists) return { exists: false, origin: null, error: null };
 
   try {
-    const parsed = JSON.parse(await readFile(DEEPAI_RUNTIME_PATH, 'utf8'));
+    const parsed = JSON.parse(await readFile(runtimePath, 'utf8'));
     let origin = null;
 
     if (parsed && typeof parsed.origin === 'string' && parsed.origin.trim()) {
@@ -291,6 +288,7 @@ async function buildSafeConnection(provider, config, detection) {
   let configured = false;
   let status = 'not_configured';
   let message = '';
+  const extra = {};
 
   if (cachedConfigError) {
     return {
@@ -323,9 +321,17 @@ async function buildSafeConnection(provider, config, detection) {
     status = configured ? 'connected' : 'not_configured';
     message = configured ? 'API key saved' : 'API key not configured';
   } else if (provider.id === 'opencode') {
-    const localData = await fileExists(OPENCODE_DB_PATH);
-    const ready = localData || Boolean(entry.apiKey);
-    if (ready) {
+    const [localData, exeExists] = await Promise.all([
+      fileExists(opencodeDbPath()),
+      fileExists(opencodeExePath()),
+    ]);
+    if (!exeExists) {
+      configured = false;
+      status = 'not_configured';
+      message = entry.apiKey
+        ? 'OpenCode GO key saved, but OpenCode CLI was not found. Set HARBOR_OPENCODE_EXE.'
+        : 'OpenCode CLI was not found. Set HARBOR_OPENCODE_EXE.';
+    } else if (localData || entry.apiKey) {
       configured = true;
       if (entry.apiKey && entry.baseUrl) {
         status = localData ? 'local' : 'connected';
@@ -339,15 +345,22 @@ async function buildSafeConnection(provider, config, detection) {
       }
     } else {
       status = 'not_configured';
-      message = 'OpenCode CLI or local data not found';
+      message = 'OpenCode local database not found';
     }
   } else if (provider.id === 'deepai') {
     const runtime = await readDeepAiRuntime();
+    const helperReady = await fileExists(deepaiHelperPath());
     if (runtime.exists && runtime.origin) {
-      configured = true;
-      status = 'local';
       baseUrl = baseUrl || runtime.origin;
-      message = 'Local DeepAI runtime found';
+      if (helperReady) {
+        configured = true;
+        status = 'local';
+        message = 'Local DeepAI runtime found';
+      } else {
+        configured = false;
+        status = 'not_configured';
+        message = 'DeepAI helper was not found. Set HARBOR_DEEPAI_HELPER to the deepai-swarm.mjs helper.';
+      }
     } else if (runtime.exists) {
       status = 'error';
       message = runtime.error || 'DeepAI runtime is unavailable';
@@ -356,18 +369,26 @@ async function buildSafeConnection(provider, config, detection) {
       message = 'DeepAI local runtime not found';
     }
   } else if (provider.id === 'freebuff') {
-    const [exeExists, cliExists] = await Promise.all([
-      fileExists(FREEBUFF_EXE_PATH),
-      fileExists(FREEBUFF_CLI_PATH),
+    const mcp = freebuffMcpStatus();
+    const [exeExists, contactExists] = await Promise.all([
+      fileExists(freebuffCliPath()),
+      fileExists(freebuffContactHelperPath()),
     ]);
-    if (exeExists && cliExists) {
+    const bridgeExists = mcp.installed;
+    extra.mcpInstalled = bridgeExists;
+    extra.mcpVersion = mcp.version || null;
+    if (exeExists && bridgeExists) {
       configured = true;
       status = 'local';
-      const version = await readFreebuffVersion();
-      message = version ? `Local Freebuff CLI found (v${version})` : 'Local Freebuff CLI found';
-    } else if (exeExists || cliExists) {
-      status = 'error';
-      message = 'Freebuff local install is incomplete';
+      const version = await readFreebuffVersion(mcp.packagePath);
+      const base = version ? `Local Freebuff CLI found (v${version})` : 'Local Freebuff CLI found';
+      message = contactExists ? base : `${base}; agent spawn helper not found (set HARBOR_FREEBUFF_CONTACT)`;
+    } else if (exeExists) {
+      status = 'not_configured';
+      message = 'Freebuff MCP bridge is missing. Install it in Settings or set HARBOR_FREEBUFF_BRIDGE.';
+    } else if (bridgeExists) {
+      status = 'not_configured';
+      message = 'Freebuff CLI was not found. Install Freebuff or set HARBOR_FREEBUFF_CLI.';
     } else {
       status = 'not_configured';
       message = 'Freebuff local install not found';
@@ -391,6 +412,7 @@ async function buildSafeConnection(provider, config, detection) {
     maskedKey,
     status,
     message,
+    ...extra,
   };
 }
 
@@ -413,11 +435,33 @@ export async function getConnections() {
 export async function getKnownProviders() {
   const config = await loadConfig();
   const detection = detectInstalledProviders().programs;
+  const customProviders = await Promise.all(config.customProviders.map(async (provider) => {
+    const info = await getCustomProviderModels(provider);
+    return {
+      id: provider.id,
+      name: provider.name,
+      mode: provider.mode,
+      protocol: provider.protocol === 'anthropic' ? 'anthropic' : 'openai',
+      builtin: false,
+      active: true,
+      models: info.models,
+      modelsError: info.models.length ? (info.warning || '') : (info.error || info.warning || 'No chat models found.'),
+      modelsSource: info.source || '',
+    };
+  }));
   return [
     ...PROVIDERS.filter((provider) => providerAvailable(provider, config, detection) || config.hidden.includes(provider.id))
       .map((provider) => ({ ...provider, builtin: true, active: !config.hidden.includes(provider.id) })),
-    ...config.customProviders.map(({ id, name, mode }) => ({ id, name, mode, builtin: false, active: true })),
+    ...customProviders,
   ];
+}
+
+export async function getCustomProvider(id) {
+  const key = cleanText(id, 80).toLowerCase();
+  if (!/^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) return null;
+  const config = await loadConfig();
+  const custom = getCustom(config, key);
+  return custom ? { ...custom } : null;
 }
 
 export async function saveConnection(input) {
@@ -464,6 +508,7 @@ export async function saveConnection(input) {
       }
       await writeConfig(next);
       cachedConfig = next;
+      if (!provider && custom) customModelsCache.delete(custom.id);
       return buildSafeConnection(provider || next.customProviders.find((item) => item.id === custom.id), next);
     }
 
@@ -496,6 +541,7 @@ export async function saveConnection(input) {
     next.customProviders.push(custom);
     await writeConfig(next);
     cachedConfig = next;
+    customModelsCache.delete(id);
     return buildSafeConnection(custom, next);
   });
 }
@@ -514,11 +560,199 @@ export async function deleteConnection(providerId) {
       delete next.connections[providerId];
     } else {
       next.customProviders = next.customProviders.filter((provider) => provider.id !== providerId);
+      customModelsCache.delete(providerId);
     }
     await writeConfig(next);
     cachedConfig = next;
     return { ok: true };
   });
+}
+
+const CUSTOM_MODELS_TTL_MS = 5 * 60 * 1000;
+const customModelsCache = new Map();
+const NON_CHAT_MODEL_PATTERN = /(?:^|[\/_.-])(embed|embedding|embeddings|whisper|tts|speech|transcribe|dall-e|dalle|moderation|rerank|sora|imagen|veo|flux|stable-diffusion|realtime|audio|video|image)(?:$|[\/_.-])/i;
+const CHAT_ENDPOINT_TYPES = new Set(['openai', 'openai-response', 'openai-responses', 'anthropic', 'anthropic-messages', 'messages']);
+
+function modelLabel(value, id) {
+  const label = cleanText(value, 160);
+  if (!label || label === id) return id;
+  return label;
+}
+
+function isChatModelId(id) {
+  const value = cleanText(id, 200);
+  if (!value || /\s/.test(value)) return false;
+  return !NON_CHAT_MODEL_PATTERN.test(value);
+}
+
+function chatModelFromItem(item, options = {}) {
+  if (typeof item === 'string') {
+    const id = cleanText(item, 200);
+    return isChatModelId(id) ? { id, label: id } : null;
+  }
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+  const rawId = item.id || item.model || item.model_name || item.name || item.slug;
+  if (typeof rawId !== 'string') return null;
+  const id = cleanText(rawId, 200);
+  if (!isChatModelId(id)) return null;
+
+  const tags = typeof item.tags === 'string' ? item.tags : '';
+  if (tags) {
+    const tagList = tags.split(',').map((tag) => tag.trim().toLowerCase()).filter(Boolean);
+    if (tagList.length && !tagList.includes('text') && !tagList.includes('chat')) return null;
+  }
+  const endpoints = Array.isArray(item.supported_endpoint_types)
+    ? item.supported_endpoint_types.map((value) => cleanText(value, 40).toLowerCase())
+    : [];
+  if (endpoints.length && !endpoints.some((value) => CHAT_ENDPOINT_TYPES.has(value))) return null;
+
+  if (options.pricing) {
+    const hasChatTag = /(?:^|,)\s*(text|chat)\s*(?:,|$)/i.test(tags);
+    const hasChatEndpoint = endpoints.some((value) => CHAT_ENDPOINT_TYPES.has(value));
+    if (tags && !hasChatTag) return null;
+    if (!hasChatTag && !hasChatEndpoint) return null;
+  }
+
+  const labelSource = options.pricing ? '' : (item.display_name || item.displayName || item.title || item.label || item.name);
+  return { id, label: modelLabel(labelSource, id) };
+}
+
+function parseModelPayload(payload, options = {}) {
+  let rows = [];
+  if (Array.isArray(payload)) rows = payload;
+  else if (payload && typeof payload === 'object') {
+    if (Array.isArray(payload.data)) rows = payload.data;
+    else if (Array.isArray(payload.models)) rows = payload.models;
+    else if (Array.isArray(payload.items)) rows = payload.items;
+  }
+  const map = new Map();
+  for (const row of rows) {
+    const model = chatModelFromItem(row, options);
+    if (!model || map.has(model.id)) continue;
+    map.set(model.id, model);
+  }
+  return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })).slice(0, 600);
+}
+
+function modelErrorDetail(payload, rawText) {
+  let detail = '';
+  if (payload && typeof payload === 'object') {
+    const error = payload.error;
+    if (typeof error === 'string') detail = error;
+    else if (error && typeof error === 'object') detail = error.message || error.code || error.type || '';
+    if (!detail) detail = payload.message || payload.detail || payload.error_description || '';
+  }
+  if (!detail && typeof rawText === 'string' && rawText && !/^\s*</.test(rawText)) detail = rawText;
+  return cleanText(String(detail || ''), 180);
+}
+
+async function fetchModelPayload(url, headers, label) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json', ...headers },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(7000),
+    });
+  } catch (error) {
+    const timedOut = error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const failure = new Error(timedOut ? `${label} timed out` : `${label} could not be reached: ${cleanText(error && error.message, 120) || 'network error'}`);
+    failure.status = 0;
+    throw failure;
+  }
+  const rawText = await response.text().catch(() => '');
+  let payload = null;
+  if (rawText) {
+    try { payload = JSON.parse(rawText); } catch { payload = null; }
+  }
+  if (!response.ok) {
+    const detail = modelErrorDetail(payload, rawText);
+    const failure = new Error(`${label} returned HTTP ${response.status}${detail ? ': ' + detail : ''}`);
+    failure.status = response.status;
+    throw failure;
+  }
+  return payload;
+}
+
+function openAiModelsUrls(baseUrl) {
+  const base = baseUrl.replace(/\/+$/, '');
+  const urls = [`${base}/models`];
+  if (!/\/v1$/i.test(base)) urls.push(`${base}/v1/models`);
+  return urls;
+}
+
+async function discoverCustomModels(custom) {
+  const baseUrl = cleanText(custom.baseUrl, 400).replace(/\/+$/, '');
+  if (!baseUrl) throw new Error('Add a base URL to list models.');
+  const protocol = custom.protocol === 'anthropic' ? 'anthropic' : 'openai';
+  const label = `${custom.name || 'Provider'} API`;
+  let primaryError = null;
+  let models = [];
+  if (protocol === 'anthropic') {
+    const base = baseUrl.replace(/\/v1$/i, '');
+    const headers = { 'anthropic-version': '2023-06-01' };
+    if (custom.apiKey) headers['x-api-key'] = custom.apiKey;
+    try {
+      const payload = await fetchModelPayload(`${base}/v1/models`, headers, label);
+      models = parseModelPayload(payload);
+    } catch (error) { primaryError = error; }
+  } else {
+    const headers = custom.apiKey ? { Authorization: `Bearer ${custom.apiKey}` } : {};
+    const urls = openAiModelsUrls(baseUrl);
+    for (let index = 0; index < urls.length; index += 1) {
+      try {
+        const payload = await fetchModelPayload(urls[index], headers, label);
+        models = parseModelPayload(payload);
+        primaryError = null;
+        break;
+      } catch (error) {
+        primaryError = error;
+        if (![404, 405].includes(error.status)) break;
+      }
+    }
+  }
+  if (models.length) return { models, source: 'api', warning: '' };
+
+  let pricingModels = [];
+  try {
+    const origin = new URL(baseUrl).origin;
+    const payload = await fetchModelPayload(`${origin}/api/pricing`, {}, `${custom.name || 'Provider'} pricing`);
+    pricingModels = parseModelPayload(payload, { pricing: true });
+  } catch { pricingModels = []; }
+  if (pricingModels.length) {
+    const reason = primaryError ? cleanText(primaryError.message, 160) : 'The models endpoint returned no chat models';
+    return {
+      models: pricingModels,
+      source: 'pricing',
+      warning: `${reason}. Models come from the public pricing list instead.`,
+    };
+  }
+  throw primaryError || new Error('No chat models were returned by the provider API or its public pricing list.');
+}
+
+export async function getCustomProviderModels(custom) {
+  const key = cleanText(custom && custom.id, 80).toLowerCase();
+  if (!key) return { models: [], error: 'Provider id is missing.', warning: '', source: '' };
+  const cached = customModelsCache.get(key);
+  const fresh = cached && Date.now() - cached.at < CUSTOM_MODELS_TTL_MS
+    && cached.baseUrl === custom.baseUrl && cached.protocol === custom.protocol
+    && cached.hasKey === Boolean(custom.apiKey);
+  if (fresh) return cached.value;
+  try {
+    const discovered = await discoverCustomModels(custom);
+    const value = { models: discovered.models, error: '', warning: discovered.warning || '', source: discovered.source || 'api' };
+    customModelsCache.set(key, { at: Date.now(), baseUrl: custom.baseUrl, protocol: custom.protocol, hasKey: Boolean(custom.apiKey), value });
+    return value;
+  } catch (error) {
+    const message = cleanText(error && error.message, 240) || 'Could not list models for this provider.';
+    if (cached && cached.value && Array.isArray(cached.value.models) && cached.value.models.length) {
+      const value = { ...cached.value, warning: `Could not refresh models: ${message}` };
+      customModelsCache.set(key, { ...cached, at: Date.now(), value });
+      return value;
+    }
+    return { models: [], error: message, warning: '', source: '' };
+  }
 }
 
 function modelCount(payload) {
@@ -654,7 +888,7 @@ export async function testConnection(providerId) {
         Authorization: `Bearer ${entry.apiKey}`,
       }, 'OpenCode GO API');
     }
-    if (await fileExists(OPENCODE_DB_PATH)) {
+    if (await fileExists(opencodeDbPath())) {
       return {
         ok: true,
         status: 'local',
@@ -740,13 +974,12 @@ export async function testConnection(providerId) {
   }
 
   if (providerId === 'freebuff') {
-    const [exeExists, cliExists] = await Promise.all([
-      fileExists(FREEBUFF_EXE_PATH),
-      fileExists(FREEBUFF_CLI_PATH),
-    ]);
+    const mcp = freebuffMcpStatus();
+    const exeExists = await fileExists(freebuffCliPath());
+    const bridgeExists = mcp.installed;
     const latencyMs = Math.max(0, Date.now() - startedAt);
 
-    if (!exeExists && !cliExists) {
+    if (!exeExists && !bridgeExists) {
       return {
         ok: false,
         status: 'not_configured',
@@ -754,16 +987,24 @@ export async function testConnection(providerId) {
         latencyMs,
       };
     }
-    if (!exeExists || !cliExists) {
+    if (!exeExists) {
       return {
         ok: false,
-        status: 'error',
-        message: 'Freebuff local install is incomplete',
+        status: 'not_configured',
+        message: 'Freebuff CLI was not found. Install Freebuff or set HARBOR_FREEBUFF_CLI.',
+        latencyMs,
+      };
+    }
+    if (!bridgeExists) {
+      return {
+        ok: false,
+        status: 'not_configured',
+        message: 'Freebuff MCP bridge is missing. Install it in Settings or set HARBOR_FREEBUFF_BRIDGE.',
         latencyMs,
       };
     }
 
-    const version = await readFreebuffVersion();
+    const version = await readFreebuffVersion(mcp.packagePath);
     return {
       ok: true,
       status: 'local',

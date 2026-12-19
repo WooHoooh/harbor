@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureFreebuffMcp } from './mcp.mjs';
+import { ensureHarborSkill } from './dependencies.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const REPO = String(process.env.HARBOR_UPDATE_REPO || 'prsevend/harbor').replace(/^\/+|\/+$/g, '');
@@ -301,10 +302,17 @@ export async function applyUpdate() {
       alreadyInstalled: false,
       error: (error && error.message) || 'Freebuff MCP bridge install failed',
     }));
+    const skill = await ensureHarborSkill().catch((error) => ({
+      ok: false,
+      changed: false,
+      error: (error && error.message) || 'Harbor skill install failed',
+    }));
     const after = await currentVersion();
-    const mcpNote = mcp.ok
+    let mcpNote = mcp.ok
       ? (mcp.alreadyInstalled ? ` Freebuff MCP ready${mcp.version ? ` (v${mcp.version})` : ''}.` : ' Freebuff MCP installed.')
       : ` ${mcp.error || 'Freebuff MCP install failed.'}`;
+    if (skill && skill.ok && skill.changed) mcpNote += ' Harbor skill updated.';
+    else if (skill && skill.ok === false) mcpNote += ` ${skill.error || 'Harbor skill install failed.'}`;
     return {
       ok: true,
       updated: true,

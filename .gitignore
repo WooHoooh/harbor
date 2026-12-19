@@ -27,3 +27,6 @@ tools/cloudflared.exe
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# other shit
+scripts/*

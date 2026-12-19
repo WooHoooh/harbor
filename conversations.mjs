@@ -10,38 +10,34 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { getCatalog } from './catalog.mjs';
+import { createChatFolder, removeEmptyChatFolder } from './chat-folders.mjs';
+import { getCustomProvider, getCustomProviderModels } from './connections.mjs';
 import {
-  appDataPath,
+  deepaiAuthPath,
   deepaiDbPath,
   deepaiHelperPath,
+  deepaiRuntimePath,
   deepaiThreadsPath,
-  envPath,
   freebuffAgentsPath,
   freebuffBridgePath,
   freebuffCliPath,
   manicodeDir,
   opencodeDbPath,
+  opencodeExePath,
 } from './paths.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(String(process.env.HARBOR_DATA_DIR || path.join(ROOT, 'data')));
 const OPENCODE_DB = opencodeDbPath();
-const OPENCODE_EXE = envPath(
-  'HARBOR_OPENCODE_EXE',
-  appDataPath('npm', 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe'),
-);
+const OPENCODE_EXE = opencodeExePath();
 const CHAT_OVERRIDES_PATH = path.join(DATA_DIR, 'chat-overrides.json');
+const CUSTOM_CHATS_PATH = path.join(DATA_DIR, 'custom-chats.json');
 const OPENCODE_RUNS_PATH = path.join(DATA_DIR, 'opencode-runs.json');
 const OPENCODE_RUNS_LOG_DIR = path.join(DATA_DIR, 'opencode-runs');
 const DEEPAI_DB = deepaiDbPath();
-const DEEPAI_THREADS_PATH = deepaiThreadsPath();
-const FREEBUFF_AGENTS_PATH = freebuffAgentsPath();
 const MANICODE_DIR = manicodeDir();
 const PROJECTS_DIR = path.join(MANICODE_DIR, 'projects');
 const SETTINGS_PATH = path.join(MANICODE_DIR, 'settings.json');
-const DEEPAI_HELPER = deepaiHelperPath();
-const FREEBUFF_BRIDGE = freebuffBridgePath();
-const FREEBUFF_CLI = freebuffCliPath();
 const FREEBUFF_SEND_SCRIPT = path.join(ROOT, 'scripts', 'freebuff-send.mjs');
 const FREEBUFF_NEW_SCRIPT = path.join(ROOT, 'scripts', 'freebuff-new.mjs');
 const PROJECT_CWD = ROOT.replace(/\\/g, '/');
@@ -148,6 +144,7 @@ const OPENCODE_MODEL_LABELS = {
 };
 
 const SAFE_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
+const SAFE_CUSTOM_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}$/;
 const SAFE_SESSION_ID = /^[A-Za-z0-9_-]{6,120}$/;
 const EFFORT_VALUES = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const OPENCODE_EFFORTS = ['low', 'high', 'max'];
@@ -450,7 +447,7 @@ function registryIsRecent(entry, nowMs, windowMs) {
 
 
 function deepAiRegistry() {
-  const parsed = readJson(DEEPAI_THREADS_PATH, []);
+  const parsed = readJson(deepaiThreadsPath(), []);
   const entries = new Map();
   const add = (entry, fallbackId = '') => {
     if (typeof entry === 'string') entry = { threadId: entry };
@@ -661,11 +658,64 @@ function deepAiStatusInputs(db, threadIds = null) {
   return out;
 }
 
+const AD_TRACKING_HOSTS = [
+  'trygravity.ai',
+  'doubleclick.net',
+  'googlesyndication.com',
+  'googleadservices.com',
+  'adservice.google.com',
+  'carbonads.com',
+  'carbonads.net',
+  'buysellads.com',
+  'outbrain.com',
+  'taboola.com',
+  'mgid.com',
+  'revcontent.com',
+];
+
+function isAdvertisementUrl(value) {
+  const raw = String(value || '').trim().replace(/[.,;:!?]+$/, '');
+  if (!raw) return false;
+  let parsed = null;
+  try { parsed = new URL(raw); } catch { return false; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  for (const blocked of AD_TRACKING_HOSTS) {
+    if (host === blocked || host.endsWith(`.${blocked}`)) return true;
+  }
+  return /\/track\/click(?:\/|$)/i.test(parsed.pathname);
+}
+
+function filterDeepAiAdvertisements(value) {
+  const source = typeof value === 'string' ? value : '';
+  if (!source) return source;
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  const kept = [];
+  let removed = false;
+  for (const line of lines) {
+    const urls = line.match(/https?:\/\/[^\s)\]"'<>]+/gi) || [];
+    if (urls.some(isAdvertisementUrl) || /\btrygravity\.ai\b/i.test(line)) {
+      removed = true;
+      continue;
+    }
+    kept.push(line);
+  }
+  if (!removed) return source;
+  const cleaned = [];
+  for (const line of kept) {
+    const next = line.replace(/\s*[–—-]?\s*\b(?:sign[-\s]?up|signup)\s+link\s*:?\s*$/i, '');
+    if (/^\s*(?:[-*+]\s*)?(?:sign[-\s]?up|signup)\s+link\s*:?\s*$/i.test(next)) continue;
+    cleaned.push(next);
+  }
+  return cleaned.join('\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+}
+
 function parseDeepAiMessage(row) {
   let payload = {};
   try { payload = JSON.parse(row.payload_json || '{}'); } catch { payload = {}; }
   const role = text(row.role) || text(payload.role) || 'assistant';
-  const body = typeof payload.text === 'string' ? payload.text : '';
+  const rawBody = typeof payload.text === 'string' ? payload.text : '';
+  const body = role.toLowerCase() === 'assistant' ? filterDeepAiAdvertisements(rawBody) : rawBody;
   return {
     id: text(row.message_id, 200),
     runId: text(payload.runId, 200),
@@ -1314,7 +1364,7 @@ async function deepAiConversation(id) {
     activity: activityItems[0] || null,
     changedFiles,
     sessionInfo,
-    cwd: PROJECT_CWD,
+    cwd: text(titleOverride.cwd, 500) || PROJECT_CWD,
     link: `t3-thread://v1/${id}`,
     chatUrl: `t3-thread://v1/${id}`,
     source: 'DeepAI Code local state',
@@ -1413,7 +1463,7 @@ export function freebuffSettings() {
 }
 
 export function freebuffRegistry() {
-  const parsed = readJson(FREEBUFF_AGENTS_PATH, []);
+  const parsed = readJson(freebuffAgentsPath(), []);
   return Array.isArray(parsed) ? parsed.filter((entry) => entry && typeof entry === 'object') : [];
 }
 
@@ -2061,7 +2111,7 @@ function freebuffConversation(id) {
       activity: null,
       changedFiles: [],
       sessionInfo: freebuffSessionInfo(null),
-      cwd: PROJECT_CWD,
+      cwd: text(item.entry.cwd, 500) || PROJECT_CWD,
       link: 'freebuff://open',
       chatUrl: 'freebuff://open',
       source: 'Freebuff MCP CLI',
@@ -2101,7 +2151,7 @@ function freebuffConversation(id) {
     messages,
     activityItems: chat.activityItems,
     sessionInfo: freebuffSessionInfo(chat),
-    cwd: PROJECT_CWD,
+    cwd: text(override && override.cwd, 500) || PROJECT_CWD,
   };
 }
 
@@ -2191,6 +2241,471 @@ function setChatOverride(provider, id, patch) {
   const existing = all[key] && typeof all[key] === 'object' ? all[key] : {};
   all[key] = { ...existing, ...patch, updatedAt: new Date().toISOString() };
   writeDataJson(CHAT_OVERRIDES_PATH, all);
+}
+
+const CUSTOM_CHAT_ABORTS = new Map();
+const CUSTOM_CHAT_TIMEOUT_MS = 180000;
+const CUSTOM_ATTACHMENT_TEXT_LIMIT = 16000;
+const CUSTOM_ATTACHMENT_TOTAL_LIMIT = 48000;
+const CUSTOM_TEXT_FILE_PATTERN = /\.(txt|md|markdown|json|jsonl|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|cpp|h|hpp|cs|css|scss|html|htm|xml|svg|csv|tsv|log|yaml|yml|toml|ini|cfg|conf|ps1|sh|bat|cmd|sql)$/i;
+const CUSTOM_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const MAX_CUSTOM_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function readCustomChatStore() {
+  const raw = readJson(CUSTOM_CHATS_PATH, {});
+  const chats = raw && typeof raw === 'object' && !Array.isArray(raw) && raw.chats && typeof raw.chats === 'object' && !Array.isArray(raw.chats) ? raw.chats : {};
+  return { version: 1, chats };
+}
+
+function writeCustomChatStore(store) {
+  writeDataJson(CUSTOM_CHATS_PATH, { version: 1, chats: store && store.chats ? store.chats : {} });
+}
+
+function customChatKey(provider, id) {
+  return `${text(provider, 80).toLowerCase()}:${text(id, 240)}`;
+}
+
+function readCustomChat(provider, id) {
+  const chat = readCustomChatStore().chats[customChatKey(provider, id)];
+  return chat && typeof chat === 'object' && !Array.isArray(chat) ? chat : null;
+}
+
+function writeCustomChat(provider, chat) {
+  const store = readCustomChatStore();
+  store.chats[customChatKey(provider, chat.id)] = chat;
+  writeCustomChatStore(store);
+}
+
+function updateCustomChat(provider, id, mutator) {
+  const store = readCustomChatStore();
+  const key = customChatKey(provider, id);
+  const chat = store.chats[key];
+  if (!chat || typeof chat !== 'object' || Array.isArray(chat)) return null;
+  mutator(chat);
+  store.chats[key] = chat;
+  writeCustomChatStore(store);
+  return chat;
+}
+
+function customChatRunning(chat) {
+  if (!chat || !chat.running) return false;
+  const stamp = Date.parse(chat.updatedAt || chat.createdAt || '');
+  return Number.isFinite(stamp) && Date.now() - stamp <= CUSTOM_CHAT_TIMEOUT_MS + 60000;
+}
+
+function publicAttachment(file) {
+  return { id: file.id, name: file.name, size: file.size, mime: file.mime };
+}
+
+function customImageMime(mime) {
+  const value = text(mime, 80).toLowerCase();
+  if (value === 'image/jpg' || value === 'image/pjpeg') return 'image/jpeg';
+  return CUSTOM_IMAGE_MIMES.has(value) ? value : '';
+}
+
+function customImageIncluded(file) {
+  if (!file) return false;
+  const mime = customImageMime(file.mime);
+  const size = Number(file.size);
+  return Boolean(mime) && Number.isFinite(size) && size > 0 && size <= MAX_CUSTOM_IMAGE_BYTES;
+}
+
+function customMessageImages(message) {
+  const attachments = Array.isArray(message && message.attachments) ? message.attachments.slice(0, MAX_ATTACHMENTS_PER_MESSAGE) : [];
+  const images = [];
+  for (const file of attachments) {
+    if (!file || typeof file !== 'object') continue;
+    const mime = customImageMime(file.mime);
+    if (!mime) continue;
+    const size = Number(file.size);
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_CUSTOM_IMAGE_BYTES) continue;
+    const id = text(file.id, 240);
+    if (!id || id.includes('..') || id.includes('/') || id.includes('\\') || path.basename(id) !== id) continue;
+    try {
+      const target = path.join(ATTACHMENTS_DIR, id);
+      const info = fs.statSync(target);
+      if (!info.isFile() || info.size <= 0 || info.size > MAX_CUSTOM_IMAGE_BYTES) continue;
+      const data = fs.readFileSync(target).toString('base64');
+      if (!data) continue;
+      images.push({ mime, data, dataUrl: `data:${mime};base64,${data}` });
+    } catch { /* skip an unreadable image */ }
+  }
+  return images;
+}
+
+function customHistoryImages(entry) {
+  if (!entry || entry.role === 'assistant' || !Array.isArray(entry.images)) return [];
+  const images = [];
+  for (const image of entry.images) {
+    const mime = customImageMime(image && image.mime);
+    const data = image && typeof image.data === 'string' ? image.data : '';
+    if (!mime || !data) continue;
+    images.push({ mime, data, dataUrl: `data:${mime};base64,${data}` });
+  }
+  return images;
+}
+
+function customAttachmentPrompt(message, files) {
+  if (!files.length) return message;
+  let extra = '';
+  let budget = CUSTOM_ATTACHMENT_TOTAL_LIMIT;
+  const skipped = [];
+  for (const file of files) {
+    if (customImageIncluded(file)) continue;
+    const readable = /^text\//i.test(file.mime) || /(?:json|xml|javascript|yaml|csv)/i.test(file.mime) || CUSTOM_TEXT_FILE_PATTERN.test(file.name);
+    if (!readable || budget <= 0 || file.size > 256 * 1024) { skipped.push(file.name); continue; }
+    let content = '';
+    try { content = fs.readFileSync(file.path, 'utf8'); } catch { skipped.push(file.name); continue; }
+    if (!content || content.includes('\u0000')) { skipped.push(file.name); continue; }
+    const clipped = content.slice(0, Math.min(CUSTOM_ATTACHMENT_TEXT_LIMIT, budget));
+    budget -= clipped.length;
+    extra += `\n\n--- Attached file: ${file.name} ---\n${clipped}${content.length > clipped.length ? '\n[truncated]' : ''}`;
+  }
+  if (skipped.length) extra += `\n\n[Attached files not included because this API provider accepts text and common images (PNG, JPG, GIF, WebP) up to 5 MB: ${skipped.join(', ')}]`;
+  return `${message}${extra}`;
+}
+
+function customMessageView(message) {
+  return {
+    id: message.id || '',
+    role: message.role === 'user' ? 'user' : 'assistant',
+    text: typeof message.text === 'string' ? message.text : '',
+    createdAt: iso(message.createdAt) || new Date().toISOString(),
+    streaming: Boolean(message.streaming),
+    thinkingLive: false,
+    thinking: '',
+    tools: [],
+    changes: [],
+    changedFiles: [],
+    error: message.error || null,
+    model: message.model || '',
+    modelName: message.modelName || '',
+    effort: message.effort || '',
+    attachments: Array.isArray(message.attachments) ? message.attachments : [],
+  };
+}
+
+function customChatView(custom, chat, withMessages) {
+  const id = text(chat.id, 240);
+  const override = getChatOverride(custom.id, id) || {};
+  const messages = Array.isArray(chat.messages) ? chat.messages.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [];
+  const model = text(override.model || chat.model, 160);
+  const modelName = text(override.modelName || chat.modelName, 160) || model;
+  const title = text(override.title || chat.title, 160) || 'New chat';
+  let lastMessage = '';
+  let lastMessageAt = null;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const entry = messages[index];
+    const summary = text(entry.text, 200);
+    if (summary) {
+      lastMessage = summary;
+      lastMessageAt = iso(entry.createdAt);
+      break;
+    }
+  }
+  const running = customChatRunning(chat);
+  const updatedAt = iso(chat.updatedAt) || iso(chat.createdAt);
+  const createdAt = iso(chat.createdAt) || updatedAt;
+  const view = {
+    id,
+    provider: custom.id,
+    providerName: custom.name,
+    title,
+    model,
+    modelName,
+    effort: text(override.effort || chat.effort || '', 20),
+    status: running ? 'running' : 'completed',
+    running,
+    error: null,
+    createdAt,
+    updatedAt: updatedAt || createdAt,
+    lastMessage,
+    lastMessageAt,
+    messageCount: messages.length,
+    activity: null,
+    activityItems: [],
+    changedFiles: [],
+    link: null,
+    chatUrl: null,
+    cwd: chat.cwd || PROJECT_CWD,
+    source: `${custom.name} API`,
+  };
+  if (withMessages) {
+    view.messages = messages.map(customMessageView);
+    view.sessionInfo = null;
+  }
+  return view;
+}
+
+async function customModelName(custom, model) {
+  const id = text(model, 160);
+  const info = await getCustomProviderModels(custom).catch(() => ({ models: [] }));
+  const found = (info.models || []).find((item) => item.id === id);
+  return text(found && found.label, 160) || id;
+}
+
+function customApiErrorDetail(payload, rawText) {
+  let detail = '';
+  if (payload && typeof payload === 'object') {
+    const error = payload.error;
+    if (typeof error === 'string') detail = error;
+    else if (error && typeof error === 'object') detail = error.message || error.code || error.type || '';
+    if (!detail) detail = payload.message || payload.detail || '';
+  }
+  if (!detail && typeof rawText === 'string' && rawText && !/^\s*</.test(rawText)) detail = rawText;
+  return text(String(detail || ''), 400);
+}
+
+function customAssistantText(content) {
+  if (typeof content === 'string') return content.trim();
+  if (Array.isArray(content)) {
+    return content.map((part) => {
+      if (typeof part === 'string') return part;
+      if (!part || typeof part !== 'object') return '';
+      if (typeof part.text === 'string') return part.text;
+      if (typeof part.content === 'string') return part.content;
+      return '';
+    }).filter(Boolean).join('').trim();
+  }
+  return '';
+}
+
+function customOpenAiChatUrl(baseUrl) {
+  const base = baseUrl.replace(/\/+$/, '');
+  if (/\/chat\/completions$/i.test(base)) return base;
+  if (/\/v1$/i.test(base)) return `${base}/chat/completions`;
+  return `${base}/v1/chat/completions`;
+}
+
+function customAnthropicMessagesUrl(baseUrl) {
+  const base = baseUrl.replace(/\/+$/, '');
+  if (/\/messages$/i.test(base)) return base;
+  if (/\/v1$/i.test(base)) return `${base}/messages`;
+  return `${base}/v1/messages`;
+}
+
+async function callCustomProvider(custom, model, history, signal) {
+  const baseUrl = text(custom.baseUrl, 400).replace(/\/+$/, '');
+  if (!baseUrl) throw new Error('Add a base URL for this provider in Settings.');
+  const protocol = custom.protocol === 'anthropic' ? 'anthropic' : 'openai';
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  let endpoint = '';
+  let body = null;
+  if (protocol === 'anthropic') {
+    endpoint = customAnthropicMessagesUrl(baseUrl);
+    if (custom.apiKey) headers['x-api-key'] = custom.apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+    const messages = [];
+    for (const entry of history) {
+      const content = String(entry.content || '').trim();
+      const images = customHistoryImages(entry);
+      if (!content && !images.length) continue;
+      const role = entry.role === 'assistant' ? 'assistant' : 'user';
+      const imageBlocks = images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }));
+      const textBlock = content ? { type: 'text', text: content } : null;
+      const previous = messages.length ? messages[messages.length - 1] : null;
+      if (previous && previous.role === role) {
+        const existing = Array.isArray(previous.content) ? previous.content : [{ type: 'text', text: previous.content }];
+        if (imageBlocks.length || Array.isArray(previous.content)) {
+          previous.content = existing.concat(imageBlocks, textBlock ? [textBlock] : []);
+        } else if (content) {
+          previous.content += '\n\n' + content;
+        }
+      } else {
+        messages.push({ role, content: imageBlocks.length ? imageBlocks.concat(textBlock ? [textBlock] : []) : content });
+      }
+    }
+    if (messages.length && messages[0].role !== 'user') messages.shift();
+    body = { model, max_tokens: 4096, messages };
+  } else {
+    endpoint = customOpenAiChatUrl(baseUrl);
+    if (custom.apiKey) headers.Authorization = `Bearer ${custom.apiKey}`;
+    const messages = history.map((entry) => {
+      const role = entry.role === 'assistant' ? 'assistant' : 'user';
+      const content = String(entry.content || '');
+      const images = customHistoryImages(entry);
+      if (!images.length) return { role, content };
+      const parts = [];
+      if (content.trim()) parts.push({ type: 'text', text: content });
+      for (const image of images) parts.push({ type: 'image_url', image_url: { url: image.dataUrl } });
+      return { role, content: parts };
+    }).filter((entry) => Array.isArray(entry.content) ? entry.content.length > 0 : entry.content.trim());
+    body = { model, messages, stream: false };
+  }
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    redirect: 'follow',
+    signal,
+  });
+  const raw = await response.text().catch(() => '');
+  let payload = null;
+  if (raw) { try { payload = JSON.parse(raw); } catch { payload = null; } }
+  if (!response.ok) {
+    const detail = customApiErrorDetail(payload, raw);
+    throw new Error(`Provider returned HTTP ${response.status}${detail ? ': ' + detail : ''}`);
+  }
+  if (payload && payload.error) {
+    const detail = customApiErrorDetail(payload, raw);
+    throw new Error(detail || 'The provider returned an error.');
+  }
+  let reply = '';
+  if (protocol === 'anthropic') {
+    reply = customAssistantText(payload && payload.content);
+  } else {
+    const choice = payload && Array.isArray(payload.choices) ? payload.choices[0] : null;
+    const message = choice && choice.message ? choice.message : null;
+    reply = customAssistantText(message && message.content);
+    if (!reply && choice && typeof choice.text === 'string') reply = choice.text.trim();
+  }
+  if (!reply) throw new Error('The provider returned an empty reply.');
+  return reply;
+}
+
+function scheduleCustomChatResponse(custom, chatId, assistantId) {
+  const key = customChatKey(custom.id, chatId);
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    try { controller.abort(); } catch {   }
+  }, CUSTOM_CHAT_TIMEOUT_MS);
+  timer.unref?.();
+  CUSTOM_CHAT_ABORTS.set(key, { controller, assistantId });
+  const run = async () => {
+    const chat = readCustomChat(custom.id, chatId);
+    if (!chat) throw new Error('Chat not found.');
+    const messages = Array.isArray(chat.messages) ? chat.messages : [];
+    const assistantIndex = messages.findIndex((item) => item && item.id === assistantId);
+    const prior = messages.slice(0, assistantIndex >= 0 ? assistantIndex : messages.length);
+    const history = prior
+      .filter((item) => item && (item.role === 'user' || item.role === 'assistant') && !item.error && !item.streaming)
+      .map((item) => {
+        const isAssistant = item.role === 'assistant';
+        return {
+          role: isAssistant ? 'assistant' : 'user',
+          content: longText(String(isAssistant ? (item.text || '') : (item.apiText || item.text || '')), MAX_MESSAGE_CHARS),
+          images: isAssistant ? [] : customMessageImages(item),
+        };
+      })
+      .filter((item) => item.content.trim() || item.images.length);
+    const override = getChatOverride(custom.id, chatId) || {};
+    const model = text(override.model || chat.model, 160);
+    return callCustomProvider(custom, model, history, controller.signal);
+  };
+  run().then((reply) => {
+    updateCustomChat(custom.id, chatId, (chat) => {
+      const message = Array.isArray(chat.messages) ? chat.messages.find((item) => item && item.id === assistantId) : null;
+      if (message) {
+        message.text = longText(reply, MAX_MESSAGE_CHARS);
+        message.streaming = false;
+        message.error = null;
+      }
+      chat.running = false;
+      chat.updatedAt = new Date().toISOString();
+    });
+  }).catch((error) => {
+    const stopped = error && (error.name === 'AbortError' || error.code === 'ABORT_ERR');
+    const reason = stopped ? 'Request stopped.' : (text(error && error.message, 400) || 'The provider request failed.');
+    updateCustomChat(custom.id, chatId, (chat) => {
+      const message = Array.isArray(chat.messages) ? chat.messages.find((item) => item && item.id === assistantId) : null;
+      if (message) {
+        message.text = '';
+        message.streaming = false;
+        message.error = reason;
+      }
+      chat.running = false;
+      chat.updatedAt = new Date().toISOString();
+    });
+  }).finally(() => {
+    clearTimeout(timer);
+    const active = CUSTOM_CHAT_ABORTS.get(key);
+    if (active && active.controller === controller) CUSTOM_CHAT_ABORTS.delete(key);
+    notifyConversationChange();
+  });
+}
+
+async function customChatSummaries() {
+  const store = readCustomChatStore();
+  const entries = Object.values(store.chats).filter((chat) => chat && typeof chat === 'object' && text(chat.id, 240) && text(chat.provider, 80));
+  if (!entries.length) return [];
+  const customMap = new Map();
+  const out = [];
+  for (const chat of entries) {
+    const provider = text(chat.provider, 80).toLowerCase();
+    if (!customMap.has(provider)) customMap.set(provider, await getCustomProvider(provider).catch(() => null));
+    const custom = customMap.get(provider);
+    if (custom) out.push(customChatView(custom, chat, false));
+  }
+  return out;
+}
+
+async function customConversation(provider, id) {
+  const custom = await getCustomProvider(provider);
+  if (!custom) return null;
+  const chat = readCustomChat(provider, id);
+  if (!chat || text(chat.provider, 80).toLowerCase() !== custom.id) return null;
+  return customChatView(custom, chat, true);
+}
+
+async function sendCustomChat(custom, id, message, files) {
+  const chat = readCustomChat(custom.id, id);
+  if (!chat || text(chat.provider, 80).toLowerCase() !== custom.id) throw new Error('Chat not found.');
+  if (customChatRunning(chat)) throw new Error('Wait for the current reply to finish.');
+  const prompt = customAttachmentPrompt(message, files);
+  const now = new Date().toISOString();
+  const override = getChatOverride(custom.id, id) || {};
+  const model = text(override.model || chat.model, 160);
+  const modelName = text(override.modelName || chat.modelName, 160) || model;
+  const assistantId = `a-${randomBytes(6).toString('hex')}`;
+  updateCustomChat(custom.id, id, (record) => {
+    if (!Array.isArray(record.messages)) record.messages = [];
+    record.messages.push({
+      id: `u-${randomBytes(6).toString('hex')}`,
+      role: 'user',
+      text: message,
+      apiText: prompt,
+      attachments: files.map(publicAttachment),
+      createdAt: now,
+      streaming: false,
+    });
+    record.messages.push({
+      id: assistantId,
+      role: 'assistant',
+      text: '',
+      model,
+      modelName,
+      createdAt: now,
+      streaming: true,
+    });
+    if (record.messages.length > MAX_MESSAGES) record.messages = record.messages.slice(-MAX_MESSAGES);
+    record.running = true;
+    record.updatedAt = now;
+  });
+  scheduleCustomChatResponse(custom, id, assistantId);
+  return { ok: true, provider: custom.id, threadId: id, model, modelName, status: 'running', message: 'Message sent.' };
+}
+
+async function interruptCustomChat(custom, id) {
+  const chat = readCustomChat(custom.id, id);
+  if (!chat) throw new Error('Chat not found.');
+  const active = CUSTOM_CHAT_ABORTS.get(customChatKey(custom.id, id));
+  if (active) {
+    try { active.controller.abort(); } catch {   }
+    return { ok: true, provider: custom.id, threadId: id, interrupted: true, status: 'interrupted', message: 'Request stopped.' };
+  }
+  if (chat.running) {
+    updateCustomChat(custom.id, id, (record) => {
+      record.running = false;
+      record.updatedAt = new Date().toISOString();
+      const last = Array.isArray(record.messages) ? record.messages[record.messages.length - 1] : null;
+      if (last && last.role === 'assistant' && last.streaming) {
+        last.streaming = false;
+        last.error = 'Request stopped.';
+      }
+    });
+    notifyConversationChange();
+  }
+  return { ok: true, provider: custom.id, threadId: id, interrupted: true, status: 'interrupted', message: 'Request stopped.' };
 }
 
 function processAlive(pid) {
@@ -2706,8 +3221,15 @@ function resolveChatCwd(value) {
   return raw;
 }
 
+function requireDeepAiHelper() {
+  if (!fs.existsSync(deepaiHelperPath())) {
+    throw new Error('DeepAI helper was not found on this computer. Set HARBOR_DEEPAI_HELPER to the deepai-swarm.mjs helper.');
+  }
+}
+
 async function callDeepAiHelper(args, timeoutMs, timeoutMessage) {
-  const result = await runProcess(process.execPath, [DEEPAI_HELPER, ...args], { timeoutMs, timeoutMessage });
+  requireDeepAiHelper();
+  const result = await runProcess(process.execPath, [deepaiHelperPath(), ...args], { timeoutMs, timeoutMessage });
   const parsed = parseJsonOutput(result.stdout);
   if (!parsed || parsed.ok !== true) {
     const detail = (parsed && (parsed.error || parsed.message)) || collapse(result.stderr || result.stdout, 260) || `DeepAI helper exited ${result.code}`;
@@ -2716,15 +3238,144 @@ async function callDeepAiHelper(args, timeoutMs, timeoutMessage) {
   return parsed;
 }
 
+let conversationChangeHook = null;
+const deepAiTitleJobs = new Map();
+
+export function setConversationChangeHook(hook) {
+  conversationChangeHook = typeof hook === 'function' ? hook : null;
+}
+
+function notifyConversationChange() {
+  try {
+    if (conversationChangeHook) conversationChangeHook();
+  } catch {   }
+}
+
+function deepAiMcpBase() {
+  const runtime = readJson(deepaiRuntimePath(), null);
+  if (!runtime || typeof runtime !== 'object') return '';
+  let base = typeof runtime.origin === 'string' ? runtime.origin.trim().replace(/\/+$/, '') : '';
+  if (!base && runtime.host && runtime.port) base = `http://${runtime.host}:${runtime.port}`;
+  if (!base) return '';
+  try {
+    const url = new URL(base);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(url.hostname)) return '';
+    return base;
+  } catch {
+    return '';
+  }
+}
+
+function parseDeepAiRpcMessage(rawText) {
+  const raw = String(rawText || '').trim();
+  if (!raw) return null;
+  const dataLines = raw.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).filter(Boolean);
+  const candidates = dataLines.length ? dataLines : [raw];
+  for (let index = candidates.length - 1; index >= 0; index -= 1) {
+    try {
+      const message = JSON.parse(candidates[index]);
+      if (message && (message.result !== undefined || message.error !== undefined)) return message;
+    } catch {   }
+  }
+  return null;
+}
+
+async function callDeepAiMcpTool(tool, args, timeoutMs = 15000) {
+  const base = deepAiMcpBase();
+  if (!base) throw new Error('DeepAI local server address is unavailable.');
+  const auth = readJson(deepaiAuthPath(), null);
+  if (!auth || typeof auth.token !== 'string' || !auth.token) throw new Error('DeepAI MCP token is unavailable.');
+  if (auth.base && String(auth.base).replace(/\/+$/, '') !== base) throw new Error('DeepAI MCP token does not match the local server.');
+  if (Number.isFinite(Number(auth.expiresAt)) && Number(auth.expiresAt) <= Date.now() + 5000) throw new Error('DeepAI MCP token expired.');
+  const headers = {
+    authorization: 'Bearer ' + auth.token,
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': '2025-06-18',
+  };
+  const init = await fetch(base + '/mcp', {
+    method: 'POST',
+    headers,
+    signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Harbor', version: '1.0' } } }),
+  });
+  await init.text();
+  if (!init.ok) throw new Error('DeepAI MCP initialize failed (' + init.status + ').');
+  const sessionId = init.headers.get('mcp-session-id');
+  if (sessionId) headers['mcp-session-id'] = sessionId;
+  try {
+    await fetch(base + '/mcp', {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    });
+  } catch {   }
+  const response = await fetch(base + '/mcp', {
+    method: 'POST',
+    headers,
+    signal: AbortSignal.timeout(timeoutMs),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } }),
+  });
+  const responseText = await response.text();
+  if (!response.ok) throw new Error('DeepAI MCP ' + tool + ' failed (' + response.status + ').');
+  const message = parseDeepAiRpcMessage(responseText);
+  if (!message) throw new Error('DeepAI MCP ' + tool + ' returned an unreadable response.');
+  if (message.error) throw new Error('DeepAI MCP ' + tool + ' error: ' + (message.error.message || 'Unknown error'));
+  const result = message.result || {};
+  if (result.isError) {
+    const detail = (result.content || []).filter((item) => item && item.type === 'text').map((item) => item.text).join('\n');
+    throw new Error('DeepAI MCP ' + tool + ' failed: ' + (detail || 'Unknown error'));
+  }
+  if (result.structuredContent !== undefined) return result.structuredContent;
+  const textParts = (result.content || []).filter((item) => item && item.type === 'text' && typeof item.text === 'string').map((item) => item.text);
+  if (textParts.length) {
+    try { return JSON.parse(textParts.join('\n')); } catch { return { text: textParts.join('\n') }; }
+  }
+  return result;
+}
+
+async function regenerateDeepAiTitle(threadId) {
+  const id = text(threadId, 240);
+  if (!id) return '';
+  const result = await callDeepAiMcpTool('deepai_thread_update', { action: 'regenerate_title', threadId: id }, 20000);
+  if (!result || typeof result !== 'object') return '';
+  const candidates = [
+    result.title,
+    result.thread && result.thread.title,
+    result.titleRegeneration && result.titleRegeneration.title,
+  ];
+  for (const candidate of candidates) {
+    const clean = text(candidate, 160);
+    if (clean) return clean;
+  }
+  return '';
+}
+
+function scheduleDeepAiTitleRegeneration(threadId) {
+  const id = text(threadId, 240);
+  if (!id || deepAiTitleJobs.has(id)) return Promise.resolve('');
+  const job = regenerateDeepAiTitle(id).then((title) => {
+    if (title) notifyConversationChange();
+    return title;
+  }).catch(() => '').finally(() => {
+    deepAiTitleJobs.delete(id);
+  });
+  deepAiTitleJobs.set(id, job);
+  return job;
+}
+
 
 
 export async function listConversations() {
-  const [deepai, freebuff] = await Promise.all([
+  const [deepai, freebuff, custom] = await Promise.all([
     deepAiSummaries().catch(() => []),
     Promise.resolve().then(freebuffSummaries).catch(() => []),
+    customChatSummaries().catch(() => []),
   ]);
   const opencode = opencodeSummaries();
-  const conversations = deepai.concat(freebuff, opencode).sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
+  const conversations = deepai.concat(freebuff, opencode, custom).sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
   return {
     generatedAt: new Date().toISOString(),
     conversations,
@@ -2733,6 +3384,7 @@ export async function listConversations() {
       deepai: deepai.length,
       freebuff: freebuff.length,
       opencode: opencode.length,
+      custom: custom.length,
       running: conversations.filter((item) => RUNNING.has(item.status)).length,
     },
   };
@@ -2742,8 +3394,10 @@ export async function renameConversation(provider, id, titleValue) {
   const key = text(provider, 40).toLowerCase();
   const threadId = text(id, 240);
   const title = text(titleValue, 120);
-  if (!['deepai', 'freebuff', 'opencode'].includes(key)) {
-    throw new Error('Only DeepAI, Freebuff and OpenCode chats can be renamed.');
+  const builtin = ['deepai', 'freebuff', 'opencode'].includes(key);
+  const custom = builtin ? null : (key.indexOf('custom-') === 0 ? await getCustomProvider(key).catch(() => null) : null);
+  if (!builtin && !custom) {
+    throw new Error('Only DeepAI, Freebuff, OpenCode and custom provider chats can be renamed.');
   }
   if (!threadId) throw new Error('A conversation id is required.');
   if (!title) throw new Error('Write a title first.');
@@ -2761,6 +3415,7 @@ export async function getConversation(provider, id) {
   if (key === 'deepai') return deepAiConversation(threadId);
   if (key === 'freebuff') return freebuffConversation(threadId);
   if (key === 'opencode') return opencodeConversation(threadId);
+  if (key.indexOf('custom-') === 0) return customConversation(key, threadId);
   return null;
 }
 
@@ -2834,7 +3489,8 @@ function parseJsonOutput(stdout) {
 }
 
 async function sendDeepAi(threadId, message) {
-  const result = await runProcess(process.execPath, [DEEPAI_HELPER, 'send', '--thread', threadId, '--prompt', message], {
+  requireDeepAiHelper();
+  const result = await runProcess(process.execPath, [deepaiHelperPath(), 'send', '--thread', threadId, '--prompt', message], {
     timeoutMs: 60000,
     timeoutMessage: 'DeepAI did not accept the message in time.',
   });
@@ -2858,6 +3514,14 @@ async function sendDeepAi(threadId, message) {
 
 function runFreebuffHelper(script, payload, options = {}) {
   if (!fs.existsSync(script)) return Promise.reject(new Error('Freebuff bridge helper is missing.'));
+  const bridge = freebuffBridgePath();
+  const cli = freebuffCliPath();
+  if (!fs.existsSync(bridge)) {
+    return Promise.reject(new Error('Freebuff MCP bridge was not found. Install it in Settings, run npm install -g freebuff-mcp@latest, or set HARBOR_FREEBUFF_BRIDGE.'));
+  }
+  if (!fs.existsSync(cli)) {
+    return Promise.reject(new Error('Freebuff CLI was not found. Install Freebuff or set HARBOR_FREEBUFF_CLI.'));
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [script], {
       cwd: ROOT,
@@ -2866,8 +3530,8 @@ function runFreebuffHelper(script, payload, options = {}) {
       stdio: ['pipe', 'pipe', 'ignore'],
       env: {
         ...process.env,
-        HARBOR_FREEBUFF_BRIDGE: FREEBUFF_BRIDGE,
-        HARBOR_FREEBUFF_CLI: FREEBUFF_CLI,
+        HARBOR_FREEBUFF_BRIDGE: bridge,
+        HARBOR_FREEBUFF_CLI: cli,
         HARBOR_FREEBUFF_ROOT: PROJECT_CWD,
         HARBOR_MANICODE_DIR: MANICODE_DIR,
       },
@@ -3048,7 +3712,8 @@ async function interruptOpencode(id) {
 }
 
 async function interruptDeepAi(threadId) {
-  const result = await runProcess(process.execPath, [DEEPAI_HELPER, 'stop', '--thread', threadId, '--reason', 'Stopped from Harbor'], {
+  requireDeepAiHelper();
+  const result = await runProcess(process.execPath, [deepaiHelperPath(), 'stop', '--thread', threadId, '--reason', 'Stopped from Harbor'], {
     timeoutMs: 45000,
     timeoutMessage: 'DeepAI did not stop the run in time.',
   });
@@ -3071,8 +3736,11 @@ async function interruptDeepAi(threadId) {
 export async function interruptChatMessage(provider, threadId) {
   const key = text(provider).toLowerCase();
   const id = text(threadId, 240);
-  if (key !== 'deepai' && key !== 'freebuff' && key !== 'opencode') throw new Error('Only DeepAI, OpenCode and Freebuff chats can be interrupted.');
+  const builtin = key === 'deepai' || key === 'freebuff' || key === 'opencode';
+  const custom = builtin ? null : (key.indexOf('custom-') === 0 ? await getCustomProvider(key).catch(() => null) : null);
+  if (!builtin && !custom) throw new Error('Only DeepAI, OpenCode, Freebuff and custom provider chats can be interrupted.');
   if (!id) throw new Error('A conversation id is required.');
+  if (custom) return interruptCustomChat(custom, id);
   if (key === 'deepai') return interruptDeepAi(id);
   if (key === 'opencode') {
     if (!SAFE_SESSION_ID.test(id)) throw new Error('OpenCode session id is not valid.');
@@ -3084,13 +3752,16 @@ export async function interruptChatMessage(provider, threadId) {
 export async function sendChatMessage(provider, threadId, message, attachments) {
   const key = text(provider).toLowerCase();
   const id = text(threadId, 240);
-  if (key !== 'deepai' && key !== 'freebuff' && key !== 'opencode') throw new Error('Only DeepAI, OpenCode and Freebuff chats can receive messages.');
+  const builtin = key === 'deepai' || key === 'freebuff' || key === 'opencode';
+  const custom = builtin ? null : (key.indexOf('custom-') === 0 ? await getCustomProvider(key).catch(() => null) : null);
+  if (!builtin && !custom) throw new Error('Only DeepAI, OpenCode, Freebuff and custom provider chats can receive messages.');
   if (!id) throw new Error('A conversation id is required.');
   const files = resolveChatAttachments(attachments);
   const rawBody = typeof message === 'string' ? message.trim() : '';
   const body = rawBody || (files.length ? 'Please review the attached files.' : '');
   if (!body) throw new Error('Write a message first.');
   if (body.length > 8000) throw new Error('Message is too long (8000 characters max).');
+  if (custom) return sendCustomChat(custom, id, body, files);
   const prompt = withAttachmentNote(body, files);
   if (key === 'deepai') return sendDeepAi(id, prompt);
   if (key === 'opencode') return sendOpencode(id, prompt);
@@ -3103,7 +3774,32 @@ export async function configureChatModel(provider, threadId, model, effort) {
   const modelValue = text(model, 160);
   const effortValue = text(effort, 20) || 'max';
   if (!id) throw new Error('A conversation id is required.');
-  if (!modelValue || !SAFE_MODEL_ID.test(modelValue)) throw new Error('Choose a valid model.');
+  const modelCheck = key.indexOf('custom-') === 0 ? SAFE_CUSTOM_MODEL_ID : SAFE_MODEL_ID;
+  if (!modelValue || !modelCheck.test(modelValue)) throw new Error('Choose a valid model.');
+  if (key.indexOf('custom-') === 0) {
+    const custom = await getCustomProvider(key).catch(() => null);
+    if (!custom) throw new Error('Provider not found.');
+    const chat = readCustomChat(key, id);
+    if (!chat) throw new Error('Chat not found.');
+    const modelName = await customModelName(custom, modelValue);
+    updateCustomChat(key, id, (record) => {
+      record.model = modelValue;
+      record.modelName = modelName;
+      record.updatedAt = new Date().toISOString();
+    });
+    const prior = getChatOverride(key, id) || {};
+    setChatOverride(key, id, { ...prior, model: modelValue, modelName });
+    return {
+      ok: true,
+      provider: key,
+      threadId: id,
+      model: modelValue,
+      modelName,
+      effort: '',
+      appliedTo: 'next-message',
+      message: 'Model updated for the next message.',
+    };
+  }
   if (key === 'deepai') {
     const cleanModel = modelValue.startsWith('deepai/') ? modelValue.slice('deepai/'.length) : modelValue;
     if (!SAFE_MODEL_ID.test(cleanModel)) throw new Error('Choose a valid DeepAI model.');
@@ -3213,32 +3909,47 @@ export async function createChat(input) {
   const rawMessage = typeof input.message === 'string' ? input.message.trim() : '';
   const files = resolveChatAttachments(input.attachments);
   const message = rawMessage || (files.length ? 'Please review the attached files.' : '');
-  const title = text(input.title, 80) || text(message, 64);
+  const explicitTitle = text(input.title, 80);
+  const title = explicitTitle || text(message, 64);
   const modelValue = text(input.model, 160);
   const effortValue = text(input.effort, 20) || 'max';
   if (!message) throw new Error('Write a message first.');
   if (message.length > 8000) throw new Error('Message is too long (8000 characters max).');
   if (!title) throw new Error('Write a message first.');
-  if (!modelValue || !SAFE_MODEL_ID.test(modelValue)) throw new Error('Choose a valid model.');
-  const cwd = resolveChatCwd(input.cwd);
+  const modelCheck = provider.indexOf('custom-') === 0 ? SAFE_CUSTOM_MODEL_ID : SAFE_MODEL_ID;
+  if (!modelValue || !modelCheck.test(modelValue)) throw new Error('Choose a valid model.');
   const prompt = withAttachmentNote(message, files);
   if (provider === 'deepai') {
     const cleanModel = modelValue.startsWith('deepai/') ? modelValue.slice('deepai/'.length) : modelValue;
     if (!SAFE_MODEL_ID.test(cleanModel)) throw new Error('Choose a valid DeepAI model.');
     if (!EFFORT_VALUES.includes(effortValue)) throw new Error('DeepAI effort must be one of: ' + EFFORT_VALUES.join(', ') + '.');
-    const parsed = await callDeepAiHelper([
-      'launch', '--prompt', prompt, '--title', title, '--model', cleanModel, '--effort', effortValue, '--cwd', cwd,
-    ], 60000, 'DeepAI did not start the chat in time.');
-    if (!parsed.threadId) throw new Error('DeepAI did not return a conversation id.');
+    const cwd = createChatFolder('deepai', title);
+    let parsed;
+    try {
+      parsed = await callDeepAiHelper([
+        'launch', '--prompt', prompt, '--title', title, '--model', cleanModel, '--effort', effortValue, '--cwd', cwd,
+      ], 60000, 'DeepAI did not start the chat in time.');
+      if (!parsed.threadId) throw new Error('DeepAI did not return a conversation id.');
+    } catch (error) {
+      removeEmptyChatFolder(cwd);
+      throw error;
+    }
+    const threadId = String(parsed.threadId);
+    try {
+      const existing = getChatOverride('deepai', threadId) || {};
+      setChatOverride('deepai', threadId, { ...existing, cwd });
+    } catch {   }
+    if (!explicitTitle) scheduleDeepAiTitleRegeneration(threadId);
     return {
       ok: true,
       provider: 'deepai',
-      threadId: String(parsed.threadId),
+      threadId,
       title,
       model: cleanModel,
       modelName: deepAiModelLabel(cleanModel) || cleanModel,
       effort: effortValue,
       status: parsed.status || 'running',
+      cwd,
       message: 'Chat started.',
     };
   }
@@ -3246,6 +3957,7 @@ export async function createChat(input) {
     const fullModel = modelValue.startsWith('opencode/') ? modelValue : `opencode/${modelValue}`;
     if (!isSafeOpencodeModel(fullModel)) throw new Error('Choose a valid OpenCode model.');
     if (!OPENCODE_EFFORTS.includes(effortValue)) throw new Error('OpenCode effort must be low, high, or max.');
+    const cwd = resolveChatCwd(input.cwd);
     const sessionId = generateOpencodeSessionId();
     setChatOverride('opencode', sessionId, { model: fullModel, effort: effortValue, title, cwd });
     await startOpencodeRun({ sessionId, message: prompt, model: fullModel, effort: effortValue, title, cwd, newSession: true });
@@ -3266,14 +3978,21 @@ export async function createChat(input) {
     if (!resolved.ok) throw new Error(resolved.error);
     const picked = resolveFreebuffEffort(resolved.model, input.effort);
     if (!picked.ok) throw new Error(picked.error);
-    const started = await createFreebuffChat({
-      cwd,
-      message: prompt,
-      model: resolved.model.id,
-      modelKey: resolved.model.key,
-      effort: picked.effort,
-      fixedEffort: Boolean(resolved.model.fixedEffort),
-    });
+    const cwd = createChatFolder('freebuff', title);
+    let started;
+    try {
+      started = await createFreebuffChat({
+        cwd,
+        message: prompt,
+        model: resolved.model.id,
+        modelKey: resolved.model.key,
+        effort: picked.effort,
+        fixedEffort: Boolean(resolved.model.fixedEffort),
+      });
+    } catch (error) {
+      removeEmptyChatFolder(cwd);
+      throw error;
+    }
     try {
       const existing = getChatOverride('freebuff', started.threadId) || {};
       const modelName = resolved.model.name || freebuffModelName(resolved.model.id) || resolved.model.id;
@@ -3301,11 +4020,67 @@ export async function createChat(input) {
       modelName: resolved.model.name || freebuffModelName(resolved.model.id),
       effort: picked.effort,
       status: started.state,
+      cwd,
       modelVerification: started.modelVerification,
       message: 'Chat started.',
     };
   }
-  throw new Error('Start a new chat with DeepAI, OpenCode, or Freebuff.');
+  if (provider.indexOf('custom-') === 0) {
+    const custom = await getCustomProvider(provider).catch(() => null);
+    if (!custom) throw new Error('Provider not found. Add it again in Settings.');
+    const modelName = await customModelName(custom, modelValue);
+    const chatId = `custom-${Date.now().toString(36)}${randomBytes(4).toString('hex')}`;
+    const now = new Date().toISOString();
+    const prompt = customAttachmentPrompt(message, files);
+    const assistantId = `a-${randomBytes(6).toString('hex')}`;
+    const chat = {
+      id: chatId,
+      provider: custom.id,
+      title,
+      model: modelValue,
+      modelName,
+      effort: '',
+      cwd: PROJECT_CWD,
+      createdAt: now,
+      updatedAt: now,
+      running: true,
+      messages: [
+        {
+          id: `u-${randomBytes(6).toString('hex')}`,
+          role: 'user',
+          text: message,
+          apiText: prompt,
+          attachments: files.map(publicAttachment),
+          createdAt: now,
+          streaming: false,
+        },
+        {
+          id: assistantId,
+          role: 'assistant',
+          text: '',
+          model: modelValue,
+          modelName,
+          createdAt: now,
+          streaming: true,
+        },
+      ],
+    };
+    writeCustomChat(custom.id, chat);
+    scheduleCustomChatResponse(custom, chatId, assistantId);
+    return {
+      ok: true,
+      provider: custom.id,
+      threadId: chatId,
+      title,
+      model: modelValue,
+      modelName,
+      effort: '',
+      status: 'running',
+      cwd: PROJECT_CWD,
+      message: 'Chat started.',
+    };
+  }
+  throw new Error('Start a new chat with DeepAI, OpenCode, Freebuff, or a custom provider.');
 }
 
 export function conversationCacheInfo() {

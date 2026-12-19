@@ -3,20 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCatalog } from '../catalog.mjs';
-import { envPath, homePath } from '../paths.mjs';
+import { envPath, freebuffAgentsPath, freebuffCliPath, homePath } from '../paths.mjs';
 
 const MANICODE_DIR = envPath('HARBOR_MANICODE_DIR', homePath('.config', 'manicode'));
 const PROJECTS_DIR = path.join(MANICODE_DIR, 'projects');
 const SETTINGS_PATH = path.join(MANICODE_DIR, 'settings.json');
 const METADATA_PATH = path.join(MANICODE_DIR, 'freebuff-metadata.json');
-const CLI_PATH = path.join(MANICODE_DIR, 'freebuff.exe');
 const DESKTOP_STATE_PATH = envPath(
   'HARBOR_FREEBUFF_DESKTOP_STATE',
   homePath('.config', 'freebuff-desktop', 'state.json'),
-);
-const AGENTS_PATH = envPath(
-  'HARBOR_FREEBUFF_AGENTS',
-  homePath('.agents', 'skills', 'xqc-swarm', '.state', 'freebuff-agents.json'),
 );
 
 const MAX_PROJECTS = 50;
@@ -900,8 +895,9 @@ export async function collect() {
   }
 
   try {
-    if (fs.existsSync(AGENTS_PATH)) {
-      const parsed = readJsonLimited(AGENTS_PATH, 1024 * 1024);
+    const agentsPath = freebuffAgentsPath();
+    if (fs.existsSync(agentsPath)) {
+      const parsed = readJsonLimited(agentsPath, 1024 * 1024);
       if (Array.isArray(parsed)) agents = parsed.filter((agent) => agent && typeof agent === 'object');
     }
   } catch (error) {
@@ -1103,7 +1099,7 @@ export async function collect() {
   };
 
   const recentProjects = Array.isArray(desktopState?.recentProjects) ? desktopState.recentProjects.length : 0;
-  const cliDetected = fs.existsSync(CLI_PATH);
+  const cliDetected = fs.existsSync(freebuffCliPath());
 
   if (cliDetected || settings || metadata || desktopState || result.sessions.length) {
     result.status = 'local';

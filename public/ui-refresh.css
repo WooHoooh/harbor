@@ -995,7 +995,7 @@
 .usage-chart-wrap {
   width: 100%;
   min-width: 0;
-  margin-top: 12px;
+  margin-top: 8px;
   overflow: visible;
 }
 
@@ -1006,7 +1006,7 @@
   justify-content: space-between;
   gap: 2px 12px;
   min-height: 17px;
-  margin: 0 0 7px;
+  margin: 0 0 5px;
   font-family: var(--mono);
   line-height: 1.35;
 }
@@ -1050,87 +1050,78 @@
 .usage-chart .usage-axis-label {
   fill: var(--text-3);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .usage-chart .usage-bar {
-  fill: var(--text);
-  opacity: .24;
+  fill: var(--accent);
+  opacity: .3;
   transform-box: fill-box;
   transform-origin: center bottom;
   transition: opacity 140ms var(--ease);
 }
 
 .usage-chart .usage-bar.is-peak {
-  opacity: .62;
+  opacity: .64;
 }
 
+.usage-chart .usage-bar.is-hover,
 .usage-chart .usage-bar:hover {
-  opacity: .85;
+  opacity: .9;
 }
 
 .usage-trend-stop-top {
-  stop-color: var(--text);
+  stop-color: var(--accent);
   stop-opacity: 1;
 }
 
 .usage-trend-stop-bottom {
-  stop-color: var(--text);
+  stop-color: var(--accent);
   stop-opacity: 0;
 }
 
 .usage-trend-area {
-  fill: var(--text);
+  fill: var(--accent);
   opacity: .18;
   pointer-events: none;
 }
 
 .usage-trend-line {
   fill: none;
-  stroke: var(--text);
-  stroke-width: 2.25;
+  stroke: var(--accent);
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .28));
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--accent) 24%, transparent));
 }
 
 [data-theme="light"] .usage-trend-line {
-  stroke: #111111;
   filter: none;
 }
 
 .usage-trend-dot {
   fill: var(--panel);
-  stroke: var(--text);
+  stroke: var(--accent);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
   pointer-events: all;
   cursor: default;
-  transition: fill 140ms var(--ease);
+  transition: fill 140ms var(--ease), stroke 140ms var(--ease);
 }
 
 .usage-trend-dot.is-peak {
-  fill: var(--text);
+  fill: var(--accent);
+  stroke: var(--panel);
+  stroke-width: 2.4;
 }
 
+.usage-trend-dot.is-hover,
 .usage-trend-dot:hover {
-  fill: var(--text);
-}
-
-[data-theme="light"] .usage-trend-dot {
-  stroke: #111111;
-}
-
-[data-theme="light"] .usage-trend-dot.is-peak,
-[data-theme="light"] .usage-trend-dot:hover {
-  fill: #111111;
-}
-
-[data-theme="light"] .usage-trend-dot.is-peak {
-  stroke: #ffffff;
+  fill: var(--accent);
+  stroke: var(--accent);
 }
 
 @keyframes usage-trend-fade {
@@ -1214,21 +1205,31 @@
 
 @media (max-width: 760px) {
   .usage-chart-panel {
-    padding: 14px 12px 12px;
+    padding: 12px 12px 10px;
   }
 
   .usage-chart-panel .panel-head {
-    padding-bottom: 10px;
+    padding-bottom: 9px;
   }
 
   .usage-controls {
     align-items: stretch;
     gap: 8px;
-    padding: 12px 0 2px;
+    padding: 10px 0 0;
   }
 
   .usage-controls .segmented {
     align-self: flex-start;
+    max-width: 100%;
+  }
+
+  .usage-custom-range {
+    gap: 8px;
+    padding: 8px 9px;
+  }
+
+  .usage-date-input {
+    height: 32px;
   }
 
   .usage-controls .filter-chips {
@@ -1246,11 +1247,11 @@
   }
 
   .usage-chart-summary {
-    margin: 12px 0 4px;
+    margin: 10px 0 4px;
   }
 
   .usage-stat {
-    padding: 10px 10px 11px 0;
+    padding: 8px 10px 9px 0;
   }
 
   .usage-stat + .usage-stat {
@@ -1262,17 +1263,17 @@
   }
 
   .usage-stat-value {
-    margin-top: 3px;
-    font-size: 18px;
+    margin-top: 2px;
+    font-size: 16px;
   }
 
   .usage-chart-wrap {
-    margin-top: 8px;
+    margin-top: 6px;
   }
 
   .usage-chart-readout {
     gap: 2px 8px;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }
 
   .usage-chart-readout-label {
@@ -1298,7 +1299,7 @@
   }
 
   .usage-stat-value {
-    font-size: 17px;
+    font-size: 15px;
   }
 
   .usage-controls .chip {
@@ -1388,6 +1389,114 @@
   width: 14px;
   height: 14px;
   flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.chat-attachment-thumb {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  object-fit: cover;
+}
+
+.chat-composer.is-dragover,
+.chat-new-form.is-dragover {
+  border-color: var(--accent);
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-dependencies .dependencies-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.dependency-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.dependency-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.dependency-row:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.dependency-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  margin-top: 6px;
+  border: 1px solid var(--text-3);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.dependency-dot.is-ready {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+.dependency-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dependency-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dependency-name {
+  color: var(--text);
+  font: 500 12.5px var(--sans);
+}
+
+.dependency-state {
+  color: var(--text-3);
+  font: 11px var(--sans);
+}
+
+.dependency-note {
+  color: var(--text-3);
+  font: 11px/1.45 var(--sans);
+  overflow-wrap: anywhere;
+}
+
+.dependencies-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.dependencies-status {
+  margin: 10px 0 0;
+  color: var(--text-2);
+  font: 12px/1.5 var(--sans);
+}
+
+.dependencies-status.is-error {
+  color: var(--text);
+}
+
+.dependencies-status.is-pending {
   color: var(--text-3);
 }
 
@@ -2849,6 +2958,7 @@
     "attachments attachments attachments"
     "input input input"
     "attach pickers send"
+    "note note note"
     "error error error";
   align-items: center;
   gap: 6px;
@@ -2963,6 +3073,11 @@
 .chat-home.is-chatgpt-home .chatgpt-composer .chatgpt-send .icon {
   width: 14px;
   height: 14px;
+}
+
+.chat-home.is-chatgpt-home .chatgpt-composer > .chat-new-provider-note {
+  grid-area: note;
+  order: initial;
 }
 
 .chat-home.is-chatgpt-home .chatgpt-composer > .chat-new-error {

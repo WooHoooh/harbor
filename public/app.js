@@ -26,6 +26,9 @@
   const PROVIDERS_URL = "/api/providers";
   const UPDATE_CHECK_URL = "/api/update/check";
   const UPDATE_APPLY_URL = "/api/update/apply";
+  const MCP_FREEBUFF_INSTALL_URL = "/api/mcp/freebuff/install";
+  const DEPENDENCIES_URL = "/api/dependencies";
+  const DEPENDENCIES_INSTALL_URL = "/api/dependencies/install";
   const AUTH_STATUS_URL = "/api/auth/status";
   const AUTH_LOGOUT_URL = "/api/auth/logout";
   const AUTH_CHANGE_PIN_URL = "/api/auth/change-pin";
@@ -317,7 +320,7 @@
     pollTimers: [],
     theme: readTheme(),
     themesExpanded: false,
-    audio: { menuOpen: false, capturing: false, audible: false, starting: false, source: "", error: "", visualizerActive: false },
+    audio: { menuOpen: false, capturing: false, audible: false, starting: false, source: "", error: "", visualizerActive: false, systemActive: false },
     media: { status: null, loading: false, actionBusy: false, seq: 0, started: false, error: "", collapsed: readMusicCollapsed(), position: readMusicPosition(), progressAt: 0, progressPos: 0, lastGood: null, lastGoodAt: 0, artKey: "", artUrl: "", artLoading: false, artMissAt: 0, artSeq: 0 },
     chatMenu: null,
     prefs: readPrefs(),
@@ -333,6 +336,7 @@
     connectionNotice: new Map(),
     connectionsSelected: null,
     update: { checking: false, applying: false, info: null, applyAvailable: false, confirmApply: false, message: "", tone: "" },
+    dependencies: { loaded: false, loading: false, busy: false, data: null, error: "", message: "", tone: "" },
     treeController: null,
     treeHost: null,
     treeMeta: null,
@@ -344,6 +348,8 @@
     installPrompt: null,
     installed: false,
     usageRange: "7d",
+    usageCustomStart: "",
+    usageCustomEnd: "",
     usageProvider: "all",
     agentFilter: "all",
     agentProvider: "all",
@@ -374,6 +380,10 @@
       dom: null,
       lastMessageCount: 0,
       lastConversationKey: "",
+      jumpFrame: 0,
+      followBottom: true,
+      lastScrollTop: 0,
+      scrollFrame: 0,
       modelBusy: false,
       modelBusyText: "",
       modelError: null,
@@ -480,7 +490,7 @@
     return typeof value === "string" ? value.trim() : "";
   }
 
-  const KEEP_UPPER = new Set(["API", "URL", "CLI", "AI", "ID", "CPU", "GPU", "FPS", "CPS", "JSON", "HTTP", "HTTPS", "UI", "SDK"]);
+  const KEEP_UPPER = new Set(["API", "URL", "CLI", "AI", "ID", "CPU", "GPU", "FPS", "CPS", "JSON", "HTTP", "HTTPS", "UI", "SDK", "MCP"]);
 
   function sentenceCase(value) {
     return textValue(value).replace(/\b[A-Z]{2,}\b/g, function (word) {
@@ -857,13 +867,79 @@
     return found || null;
   }
 
+  const BUILTIN_CHAT_PROVIDER_IDS = { deepai: true, opencode: true, freebuff: true };
+
+  function isBuiltinChatProvider(providerId) {
+    return Boolean(BUILTIN_CHAT_PROVIDER_IDS[textValue(providerId).toLowerCase()]);
+  }
+
+  function isCustomProviderId(providerId) {
+    return /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(textValue(providerId).toLowerCase());
+  }
+
+  function customChatProviderInfo(providerId) {
+    const id = textValue(providerId).toLowerCase();
+    if (!isCustomProviderId(id)) return null;
+    let info = null;
+    (Array.isArray(app.providers) ? app.providers : []).forEach(function (provider) {
+      if (!provider || textValue(provider.id) !== id) return;
+      info = {
+        id: id,
+        name: textValue(provider.name) || id,
+        models: Array.isArray(provider.models) ? asArray(provider.models) : [],
+        modelsError: textValue(provider.modelsError),
+        modelsSource: textValue(provider.modelsSource),
+        protocol: textValue(provider.protocol),
+        loaded: Array.isArray(provider.models)
+      };
+    });
+    const connection = stateConnections().find(function (entry) {
+      return textValue(entry && entry.id || entry && entry.provider) === id;
+    });
+    if (connection) {
+      info = Object.assign(
+        { id: id, name: textValue(connection.name) || id, models: [], modelsError: "", modelsSource: "", protocol: textValue(connection.protocol), loaded: false },
+        info || {},
+        { name: (info && info.name) || textValue(connection.name) || id }
+      );
+    }
+    return info;
+  }
+
+  function customChatProviders() {
+    const map = new Map();
+    stateConnections().forEach(function (connection) {
+      const id = textValue(connection && (connection.id || connection.provider));
+      if (!isCustomProviderId(id)) return;
+      map.set(id, { id: id, name: textValue(connection.name) || id, models: [], modelsError: "", modelsSource: "", loaded: false });
+    });
+    (Array.isArray(app.providers) ? app.providers : []).forEach(function (provider) {
+      const id = textValue(provider && provider.id);
+      if (!isCustomProviderId(id)) return;
+      const prior = map.get(id) || { id: id, name: id };
+      map.set(id, Object.assign({}, prior, {
+        id: id,
+        name: textValue(provider.name) || prior.name || id,
+        models: Array.isArray(provider.models) ? asArray(provider.models) : [],
+        modelsError: textValue(provider.modelsError),
+        modelsSource: textValue(provider.modelsSource),
+        protocol: textValue(provider.protocol) || prior.protocol || "",
+        loaded: Array.isArray(provider.models)
+      }));
+    });
+    return Array.from(map.values());
+  }
+
   function providerMeta(value, fallbackName) {
     const catalog = findCatalogProvider(value, fallbackName);
     const snapshot = findSnapshotProvider(value, fallbackName);
+    const custom = customChatProviderInfo(value) || customChatProviders().find(function (provider) {
+      return normalizeKey(provider.name) === normalizeKey(value) || (fallbackName && normalizeKey(provider.name) === normalizeKey(fallbackName));
+    });
     const id = textValue(catalog && catalog.id) || textValue(snapshot && snapshot.id) ||
-      textValue(value) || normalizeKey(fallbackName) || "unknown";
+      textValue(custom && custom.id) || textValue(value) || normalizeKey(fallbackName) || "unknown";
     const name = textValue(catalog && catalog.name) || textValue(snapshot && snapshot.name) ||
-      textValue(fallbackName) || textValue(value) || "Unknown provider";
+      textValue(custom && custom.name) || textValue(fallbackName) || textValue(value) || "Unknown provider";
     const shortName = textValue(catalog && catalog.shortName) || textValue(snapshot && snapshot.shortName);
     return {
       id: id,
@@ -2348,8 +2424,81 @@
     { id: "7d", label: "7 days", short: "7D" },
     { id: "months", label: "Months", short: "Months" },
     { id: "90d", label: "90 days", short: "90D" },
-    { id: "years", label: "Years", short: "Years" }
+    { id: "years", label: "Years", short: "Years" },
+    { id: "custom", label: "Custom date range", short: "Custom" }
   ];
+  const USAGE_DAY_MS = 86400000;
+  const USAGE_CUSTOM_MAX_DAYS = 731;
+
+  function usageDayIso(ms) {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  function usageTodayDayMs() {
+    const today = new Date();
+    return Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  }
+
+  function parseUsageDay(value) {
+    const raw = textValue(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+    const ms = Date.parse(raw + "T00:00:00Z");
+    if (!Number.isFinite(ms) || usageDayIso(ms) !== raw) return null;
+    return ms;
+  }
+
+  function usageCustomRange(apply) {
+    const today = usageTodayDayMs();
+    let end = parseUsageDay(app.usageCustomEnd);
+    let start = parseUsageDay(app.usageCustomStart);
+    if (end === null) end = today;
+    if (end > today) end = today;
+    if (start === null) start = end - 6 * USAGE_DAY_MS;
+    if (start > end) start = end;
+    const maxSpan = (USAGE_CUSTOM_MAX_DAYS - 1) * USAGE_DAY_MS;
+    if (end - start > maxSpan) start = end - maxSpan;
+    const startDay = usageDayIso(start);
+    const endDay = usageDayIso(end);
+    if (apply !== false) {
+      app.usageCustomStart = startDay;
+      app.usageCustomEnd = endDay;
+    }
+    const days = Math.round((end - start) / USAGE_DAY_MS) + 1;
+    const startLabel = new Date(start).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    const endLabel = new Date(end).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    return {
+      startMs: start,
+      endMs: end,
+      startDay: startDay,
+      endDay: endDay,
+      days: days,
+      label: startDay === endDay ? startLabel + " (1 day)" : startLabel + " \u2013 " + endLabel + " (" + days + " days)"
+    };
+  }
+
+  function setUsageCustomBound(changed, rawValue) {
+    const today = usageTodayDayMs();
+    const current = usageCustomRange(false);
+    let start = current.startMs;
+    let end = current.endMs;
+    let picked = parseUsageDay(rawValue);
+    if (picked === null) { renderContent(); return; }
+    if (picked > today) picked = today;
+    const maxSpan = (USAGE_CUSTOM_MAX_DAYS - 1) * USAGE_DAY_MS;
+    if (changed === "start") {
+      start = picked;
+      if (end > today) end = today;
+      if (start > end) end = start;
+      if (end - start > maxSpan) start = end - maxSpan;
+    } else {
+      end = picked;
+      if (start > end) start = end;
+      if (end - start > maxSpan) start = end - maxSpan;
+    }
+    app.usageCustomStart = usageDayIso(start);
+    app.usageCustomEnd = usageDayIso(end);
+    renderContent();
+  }
 
   function usageSeriesProviders() {
     const series = dataRecord().usageSeries;
@@ -2406,7 +2555,7 @@
     return nice * power;
   }
 
-  function buildUsageBuckets(range, providerId) {
+  function buildUsageBuckets(range, providerId, customRange) {
     const allIds = Object.keys(usageSeriesProviders());
     const ids = providerId === "all" ? allIds : allIds.filter(function (id) { return id === providerId; });
     const buckets = [];
@@ -2446,6 +2595,32 @@
           ? date.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" })
           : (i % 15 === 0 || i === days - 1 ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }) : "");
         indexByDate.set(key, buckets.length);
+        buckets.push({
+          key: key,
+          label: label,
+          fullLabel: date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }),
+          tokens: 0
+        });
+      }
+      ids.forEach(function (id) {
+        usageProviderDaily(id).forEach(function (point) {
+          const index = indexByDate.get(String(point.date).slice(0, 10));
+          if (index !== undefined) buckets[index].tokens += toNumber(point.tokens) || 0;
+        });
+      });
+    } else if (range === "custom") {
+      const custom = customRange && customRange.startMs !== undefined ? customRange : usageCustomRange(false);
+      const indexByDate = new Map();
+      for (let i = 0; i < custom.days; i += 1) {
+        const ts = custom.startMs + i * USAGE_DAY_MS;
+        const date = new Date(ts);
+        const key = usageDayIso(ts);
+        indexByDate.set(key, buckets.length);
+        const label = custom.days <= 31
+          ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
+          : (i === 0 || i === custom.days - 1 || date.getUTCDate() === 1
+            ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
+            : "");
         buckets.push({
           key: key,
           label: label,
@@ -2525,8 +2700,11 @@
     const availableIds = Object.keys(seriesProviders);
     if (app.usageProvider !== "all" && availableIds.indexOf(app.usageProvider) < 0) app.usageProvider = "all";
     if (!USAGE_RANGES.some(function (item) { return item.id === app.usageRange; })) app.usageRange = "7d";
-    const rangeDef = USAGE_RANGES.find(function (item) { return item.id === app.usageRange; }) || USAGE_RANGES[1];
-    const data = buildUsageBuckets(app.usageRange, app.usageProvider);
+    const customRange = app.usageRange === "custom" ? usageCustomRange() : null;
+    const rangeDef = customRange
+      ? { id: "custom", label: customRange.label, short: "day" }
+      : (USAGE_RANGES.find(function (item) { return item.id === app.usageRange; }) || USAGE_RANGES[1]);
+    const data = buildUsageBuckets(app.usageRange, app.usageProvider, customRange);
     const quiet = app.quietRender === true;
     const panel = createPanel({
       title: "Token usage over time",
@@ -2544,7 +2722,11 @@
       button.type = "button";
       attr(button, "aria-pressed", String(app.usageRange === item.id));
       button.title = item.label;
-      button.addEventListener("click", function () { app.usageRange = item.id; renderContent(); });
+      button.addEventListener("click", function () {
+        app.usageRange = item.id;
+        if (item.id === "custom") usageCustomRange();
+        renderContent();
+      });
       rangeGroup.appendChild(button);
     });
     controls.appendChild(rangeGroup);
@@ -2566,10 +2748,41 @@
     controls.appendChild(providerChips);
     panel.appendChild(controls);
 
+    if (customRange) {
+      const todayMs = usageTodayDayMs();
+      const todayDay = usageDayIso(todayMs);
+      const maxSpan = (USAGE_CUSTOM_MAX_DAYS - 1) * USAGE_DAY_MS;
+      const customBar = el("div", "usage-custom-range");
+      const fromField = el("label", "usage-date-field");
+      fromField.appendChild(el("span", "usage-date-label", "From"));
+      const fromInput = el("input", "usage-date-input");
+      fromInput.type = "date";
+      fromInput.value = customRange.startDay;
+      fromInput.max = todayDay;
+      fromInput.min = usageDayIso(todayMs - maxSpan);
+      fromInput.setAttribute("aria-label", "Custom range start date");
+      fromInput.addEventListener("change", function () { setUsageCustomBound("start", fromInput.value); });
+      fromField.appendChild(fromInput);
+      const toField = el("label", "usage-date-field");
+      toField.appendChild(el("span", "usage-date-label", "To"));
+      const toInput = el("input", "usage-date-input");
+      toInput.type = "date";
+      toInput.value = customRange.endDay;
+      toInput.max = todayDay;
+      toInput.min = usageDayIso(todayMs - maxSpan);
+      toInput.setAttribute("aria-label", "Custom range end date");
+      toInput.addEventListener("change", function () { setUsageCustomBound("end", toInput.value); });
+      toField.appendChild(toInput);
+      customBar.appendChild(fromField);
+      customBar.appendChild(toField);
+      customBar.appendChild(el("span", "usage-custom-summary", customRange.label + " \u00b7 UTC days"));
+      panel.appendChild(customBar);
+    }
+
     const summary = el("div", "usage-chart-summary");
     [
       ["Total in range", formatTokens(data.total), data.total.toLocaleString("en-US") + " tokens"],
-      ["Peak " + rangeDef.short, formatTokens(data.peak.tokens), data.peak.fullLabel],
+      ["Peak " + (customRange ? "day" : rangeDef.short), formatTokens(data.peak.tokens), data.peak.fullLabel],
       ["Average", formatTokens(data.average), "per " + (app.usageRange === "1d" ? "hour" : app.usageRange === "months" ? "month" : app.usageRange === "years" ? "year" : "day")],
       ["Active", String(data.active), "of " + data.buckets.length + " buckets"]
     ].forEach(function (item) {
@@ -2610,6 +2823,7 @@
       let lastHeight = 0;
       let lastExact = null;
       let chartLayout = null;
+      let hoverIndex = -1;
 
       function stopUsageChart() {
         if (resizeFrame) { cancelAnimationFrame(resizeFrame); resizeFrame = 0; }
@@ -2628,15 +2842,28 @@
         readoutValue.textContent = formatTokens(bucket.tokens) + " tokens";
       }
 
+      function applyUsageHover(index) {
+        hoverIndex = index;
+        const nodes = svg.querySelectorAll(".usage-bar, .usage-trend-dot");
+        for (let i = 0; i < nodes.length; i += 1) {
+          nodes[i].classList.toggle("is-hover", Number(nodes[i].getAttribute("data-index")) === index);
+        }
+      }
+
       function onChartPointer(event) {
         if (!chartLayout) return;
         const rect = svg.getBoundingClientRect();
         if (!rect.width) return;
         const localX = ((event.clientX - rect.left) / rect.width) * chartLayout.width;
-        if (localX < chartLayout.margin.left || localX > chartLayout.width - chartLayout.margin.right) return;
+        if (localX < chartLayout.margin.left || localX > chartLayout.width - chartLayout.margin.right) {
+          if (hoverIndex !== -1) applyUsageHover(-1);
+          return;
+        }
         const index = Math.max(0, Math.min(chartLayout.buckets.length - 1, Math.floor((localX - chartLayout.margin.left) / chartLayout.slot)));
         const bucket = chartLayout.buckets[index];
-        if (bucket) setReadout(bucket, false);
+        if (!bucket) return;
+        setReadout(bucket, false);
+        if (index !== hoverIndex) applyUsageHover(index);
       }
 
       function roundedBarPath(x, y, widthValue, heightValue, radius) {
@@ -2654,7 +2881,7 @@
         const fallback = Math.min(920, Math.max(280, (window.innerWidth || 1200) - ((window.innerWidth || 1200) > 980 ? 360 : 56)));
         const width = Math.max(240, Math.round(measured || fallback));
         const compact = width < 540;
-        const height = compact ? 224 : 300;
+        const height = compact ? 156 : 196;
         const exact = app.prefs.exactNumbers === true;
         if (width === lastWidth && height === lastHeight && exact === lastExact && chartLayout) return;
         lastWidth = width;
@@ -2669,17 +2896,17 @@
           axisLeft = Math.max(axisLeft, Math.ceil(longest * 6.2 + 14));
         }
         const margin = compact
-          ? { left: axisLeft, right: 8, top: 16, bottom: 30 }
-          : { left: axisLeft, right: 16, top: 20, bottom: 36 };
+          ? { left: axisLeft, right: 8, top: 10, bottom: 24 }
+          : { left: axisLeft, right: 14, top: 14, bottom: 28 };
         const plotW = Math.max(10, width - margin.left - margin.right);
         const plotH = Math.max(10, height - margin.top - margin.bottom);
         const baseline = margin.top + plotH;
         const slot = plotW / buckets.length;
-        const barW = Math.max(4, Math.min(compact ? 22 : 30, slot * 0.54));
+        const barW = Math.max(1, Math.min(compact ? 16 : 22, slot * 0.46));
         const peakIndex = buckets.reduce(function (best, bucket, index) {
           return bucket.tokens > buckets[best].tokens ? index : best;
         }, 0);
-        const animationKey = app.usageRange + "|" + app.usageProvider + "|" + data.total + "|" + data.peak.key + "|" + data.peak.tokens;
+        const animationKey = app.usageRange + "|" + (customRange ? customRange.startDay + ":" + customRange.endDay : "") + "|" + app.usageProvider + "|" + data.total + "|" + data.peak.key + "|" + data.peak.tokens;
         const animate = app.usageChartKey !== animationKey && !quiet;
         if (measured > 0) app.usageChartKey = animationKey;
         chartLayout = { width: width, margin: margin, slot: slot, buckets: buckets };
@@ -2732,10 +2959,11 @@
           const barH = Math.max(2, (bucket.tokens / maxValue) * plotH);
           const x = margin.left + index * slot + (slot - barW) / 2;
           const y = baseline - barH;
-          const radius = Math.min(4, barW / 2, barH / 2);
+          const radius = Math.min(3, barW / 2, barH / 2);
           const bar = svgEl("path", {
             d: roundedBarPath(x, y, barW, barH, radius),
-            class: "usage-bar" + (index === peakIndex ? " is-peak" : "")
+            class: "usage-bar" + (index === peakIndex ? " is-peak" : ""),
+            "data-index": String(index)
           });
           if (animate) bar.style.animationDelay = Math.min(index * 18, 420) + "ms";
           else bar.style.animation = "none";
@@ -2800,8 +3028,9 @@
             const dot = svgEl("circle", {
               cx: point.x.toFixed(2),
               cy: point.y.toFixed(2),
-              r: isPeak ? "4.6" : "3.4",
-              class: "usage-trend-dot" + (isPeak ? " is-peak" : "")
+              r: isPeak ? "4.2" : "3.2",
+              class: "usage-trend-dot" + (isPeak ? " is-peak" : ""),
+              "data-index": String(index)
             });
             if (!animate) dot.style.animation = "none";
             const title = svgEl("title");
@@ -2810,12 +3039,18 @@
             svg.appendChild(dot);
           });
         }
+        if (hoverIndex >= 0) applyUsageHover(hoverIndex);
       }
 
       svg.addEventListener("pointermove", onChartPointer);
       svg.addEventListener("pointerdown", onChartPointer);
       svg.addEventListener("pointerleave", function (event) {
+        applyUsageHover(-1);
         if (event.pointerType === "mouse") setReadout(data.peak, true);
+      });
+      svg.addEventListener("pointercancel", function () {
+        applyUsageHover(-1);
+        setReadout(data.peak, true);
       });
       drawUsageChart();
       setReadout(data.peak, true);
@@ -2849,7 +3084,7 @@
     const breakdown = el("div", "usage-breakdown");
     const totals = availableIds.map(function (id) {
       const meta = providerMeta(id, id);
-      const bucketData = buildUsageBuckets(app.usageRange, id);
+      const bucketData = buildUsageBuckets(app.usageRange, id, customRange);
       return { id: id, meta: meta, total: bucketData.total };
     }).sort(function (a, b) { return b.total - a.total; });
     const maxTotal = totals.reduce(function (max, item) { return Math.max(max, item.total); }, 0) || 1;
@@ -2871,7 +3106,7 @@
       breakdown.appendChild(row);
     });
     if (totals.length) panel.appendChild(breakdown);
-    panel.appendChild(el("p", "usage-chart-note", "Source: " + data.sourceNote + " Range: " + rangeDef.label + "."));
+    panel.appendChild(el("p", "usage-chart-note", "Source: " + data.sourceNote + " Range: " + rangeDef.label + "." + (customRange ? " Custom ranges use UTC days." : "")));
     view.appendChild(panel);
   }
 
@@ -3174,6 +3409,7 @@
       details.addEventListener("toggle", function () {
         const current = detailStateMap();
         current[key] = details.open;
+        scheduleChatJumpUpdate();
       });
     }
     return details;
@@ -3461,9 +3697,132 @@
     return "Working";
   }
 
+  const CHAT_SCROLL_SELECTOR = ".chat-thinking-text, .chat-tool-command, .chat-tool-output, .chat-change-diff, .chat-typing-pre, .chat-code";
+
+  function chatScrollKeys(container) {
+    const keys = new Map();
+    const counts = new Map();
+    const nodes = container.querySelectorAll(CHAT_SCROLL_SELECTOR);
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      const details = node.closest ? node.closest("details[data-expand-key]") : null;
+      const article = details ? null : (node.closest ? node.closest("[data-message-index]") : null);
+      const base = details
+        ? details.dataset.expandKey || ""
+        : article ? "msg:" + (article.getAttribute("data-message-index") || "") : "root";
+      const className = String(node.className || "").trim().split(/\s+/)[0] || "";
+      const group = base + "|" + node.tagName + "|" + className;
+      const count = counts.get(group) || 0;
+      keys.set(node, group + "|" + count);
+      counts.set(group, count + 1);
+    }
+    return keys;
+  }
+
+  function chatAtScrollEnd(node, slack) {
+    if (node.scrollHeight <= node.clientHeight + 1) return true;
+    return node.scrollHeight - node.scrollTop - node.clientHeight <= slack;
+  }
+
+  function captureChatScroll(container) {
+    const inner = new Map();
+    chatScrollKeys(container).forEach(function (key, node) {
+      inner.set(key, {
+        top: node.scrollTop,
+        left: node.scrollLeft,
+        atBottom: node.scrollHeight > node.clientHeight + 1 && chatAtScrollEnd(node, 8)
+      });
+    });
+    return {
+      top: container.scrollTop,
+      atBottom: app.chat.followBottom !== false && chatAtScrollEnd(container, 24),
+      inner: inner
+    };
+  }
+
+  function restoreChatScroll(container, saved) {
+    if (!saved) return;
+    if (saved.atBottom) container.scrollTop = container.scrollHeight;
+    else container.scrollTop = Math.min(saved.top, Math.max(0, container.scrollHeight - container.clientHeight));
+    app.chat.lastScrollTop = container.scrollTop;
+    chatScrollKeys(container).forEach(function (key, node) {
+      const item = saved.inner.get(key);
+      if (!item) return;
+      if (item.atBottom) node.scrollTop = node.scrollHeight;
+      else node.scrollTop = item.top;
+      if (item.left) node.scrollLeft = item.left;
+    });
+  }
+
+  function chatRenderSignature(conversation, messages) {
+    return JSON.stringify({
+      messages: messages.map(function (message) {
+        if (!isRecord(message)) return message;
+        return {
+          id: message.id || "",
+          role: message.role || "",
+          model: message.model || "",
+          modelName: message.modelName || "",
+          effort: message.effort || "",
+          createdAt: message.createdAt || "",
+          timeLabel: message.timeLabel || "",
+          streaming: Boolean(message.streaming),
+          thinkingLive: Boolean(message.thinkingLive),
+          text: message.text || "",
+          error: message.error || null,
+          tools: Array.isArray(message.tools) ? message.tools : [],
+          changes: Array.isArray(message.changes) ? message.changes : [],
+          changedFiles: Array.isArray(message.changedFiles) ? message.changedFiles : [],
+          attachments: Array.isArray(message.attachments) ? message.attachments : []
+        };
+      }),
+      provider: conversation.provider || "",
+      model: conversation.model || "",
+      modelName: conversation.modelName || "",
+      error: conversation.error || null,
+      localError: conversation.localError || null,
+      running: Boolean(conversation.running),
+      activity: isRecord(conversation.activity) ? conversation.activity : null,
+      activityItems: Array.isArray(conversation.activityItems) ? conversation.activityItems : []
+    });
+  }
+
+  function updateLiveThinking(container, messages, signature) {
+    if (!messages.length || !container.dataset.chatSignature) return false;
+    if (signature !== container.dataset.chatSignature) return false;
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (!isRecord(message)) continue;
+      const article = container.querySelector(".chat-msg[data-message-index=\"" + index + "\"]");
+      if (!article) return false;
+      const hasThinking = Boolean(textValue(message.thinking) || message.thinkingLive);
+      if (hasThinking !== Boolean(article.querySelector(".chat-thinking-text"))) return false;
+    }
+    const savedScroll = captureChatScroll(container);
+    let changed = false;
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (!isRecord(message) || !(textValue(message.thinking) || message.thinkingLive)) continue;
+      const article = container.querySelector(".chat-msg[data-message-index=\"" + index + "\"]");
+      const pre = article && article.querySelector(".chat-thinking-text");
+      if (!pre) continue;
+      const nextText = textValue(message.thinking) || "Waiting for thinking\u2026";
+      if (pre.textContent !== nextText) {
+        pre.textContent = nextText;
+        changed = true;
+      }
+    }
+    if (changed) restoreChatScroll(container, savedScroll);
+    return true;
+  }
+
   function renderChatMessages(container, conversation) {
-    container.replaceChildren();
     const messages = Array.isArray(conversation.messages) ? conversation.messages : [];
+    const signature = chatRenderSignature(conversation, messages);
+    if (updateLiveThinking(container, messages, signature)) return;
+    const savedScroll = captureChatScroll(container);
+    container.replaceChildren();
+    container.dataset.chatSignature = signature;
     if (!messages.length) {
       container.appendChild(createEmptyState("No messages yet", conversation.running ? "Harbor is thinking. Messages will appear here as it works." : "This conversation has no saved messages.", null));
       return;
@@ -3568,10 +3927,14 @@
       typing.appendChild(summary);
       typing.appendChild(chatTypingDetailsBody(conversation, live));
       typing.addEventListener("toggle", function () {
-        if (typing.open && typing.parentNode) typing.parentNode.scrollTop = typing.parentNode.scrollHeight;
+        const host = typing.parentNode;
+        if (!typing.open || !host || app.chat.followBottom === false) return;
+        host.scrollTop = host.scrollHeight;
+        app.chat.lastScrollTop = host.scrollTop;
       });
       container.appendChild(typing);
     }
+    restoreChatScroll(container, savedScroll);
   }
 
   function renderChatActivity(container, conversation) {
@@ -3794,7 +4157,26 @@
   }
 
   function isChatProvider(providerId) {
-    return providerId === "deepai" || providerId === "opencode" || providerId === "freebuff";
+    const id = textValue(providerId).toLowerCase();
+    return isBuiltinChatProvider(id) || Boolean(customChatProviderInfo(id));
+  }
+
+  function builtinChatProviderReady(providerId) {
+    const id = textValue(providerId).toLowerCase();
+    if (!isBuiltinChatProvider(id)) return true;
+    if (!isRecord(app.data)) return true;
+    const connection = stateConnections().find(function (entry) {
+      return textValue(entry && (entry.id || entry.provider)) === id;
+    });
+    if (!connection) return false;
+    const status = textValue(connection.status).toLowerCase();
+    return connection.configured !== false && status !== "not_configured" && status !== "error";
+  }
+
+  function chatProviderSelectable(providerId) {
+    const id = textValue(providerId).toLowerCase();
+    if (!isChatProvider(id)) return false;
+    return isBuiltinChatProvider(id) ? builtinChatProviderReady(id) : true;
   }
 
   function chatModelKey(providerId, modelId, effortId) {
@@ -3809,6 +4191,10 @@
 
   function defaultChatSelection(providerId) {
     const provider = isChatProvider(providerId) ? providerId : "deepai";
+    if (!isBuiltinChatProvider(provider)) {
+      const options = chatModelOptions(provider);
+      return { provider: provider, model: (options[0] && options[0].id) || "", effort: "" };
+    }
     const modelKey = provider === "opencode" ? "opencodeModel" : provider === "freebuff" ? "freebuffModel" : "deepaiModel";
     const effortKey = provider === "opencode" ? "opencodeEffort" : provider === "freebuff" ? "freebuffEffort" : "deepaiEffort";
     return {
@@ -3826,7 +4212,10 @@
 
   function currentNewChatSelection() {
     const useChosen = app.newChat.touched === true;
-    const provider = (useChosen && isChatProvider(app.newChat.provider)) ? app.newChat.provider : "deepai";
+    const providers = chatProviderOptions();
+    const firstProvider = (providers[0] && providers[0].id) || "";
+    const chosen = useChosen && chatProviderSelectable(app.newChat.provider) ? textValue(app.newChat.provider).toLowerCase() : "";
+    const provider = chosen || firstProvider || "deepai";
     const defaults = defaultChatSelection(provider);
     const options = chatModelOptions(provider);
     let model = (useChosen && app.newChat.model) || defaults.model;
@@ -3843,13 +4232,14 @@
     const list = [];
     function add(providerId) {
       const id = textValue(providerId);
-      if (!isChatProvider(id) || seen.has(id)) return;
+      if (!chatProviderSelectable(id) || seen.has(id)) return;
       seen.add(id);
       list.push({ id: id, name: providerMeta(id).name });
     }
     stateProviders().forEach(function (provider) { add(provider && provider.id); });
     catalogProviders().forEach(function (provider) { add(provider && provider.id); });
     SETTINGS_PREFS.forEach(function (provider) { add(provider.id); });
+    customChatProviders().forEach(function (provider) { add(provider.id); });
     return list;
   }
 
@@ -3884,6 +4274,7 @@
   }
 
   function effortForModel(providerId, modelId, effortId) {
+    if (!isBuiltinChatProvider(providerId)) return "";
     const model = modelOption(providerId, modelId);
     const efforts = model && Array.isArray(model.efforts) && model.efforts.length ? model.efforts : ["low", "high", "max"];
     const wanted = textValue(effortId);
@@ -4027,6 +4418,108 @@
     });
   }
 
+  function isImageFileMime(mime) {
+    return /^image\//i.test(textValue(mime));
+  }
+
+  function disposeAttachmentPreview(item) {
+    if (!item || !item.previewUrl) return;
+    try { URL.revokeObjectURL(item.previewUrl); } catch (error) { /* ignore */ }
+    item.previewUrl = "";
+  }
+
+  function clearChatAttachments() {
+    (app.chat.attachments || []).forEach(disposeAttachmentPreview);
+    app.chat.attachments = [];
+  }
+
+  function pastedImageFile(source, index) {
+    const blob = source || {};
+    const mime = textValue(blob.type).toLowerCase() || "image/png";
+    const extensions = {
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/jpg": "jpg",
+      "image/webp": "webp",
+      "image/gif": "gif",
+      "image/bmp": "bmp",
+      "image/svg+xml": "svg"
+    };
+    const stampSource = new Date();
+    const pad = function (value) { return String(value).padStart(2, "0"); };
+    const stamp = stampSource.getFullYear() + pad(stampSource.getMonth() + 1) + pad(stampSource.getDate()) + "-" + pad(stampSource.getHours()) + pad(stampSource.getMinutes()) + pad(stampSource.getSeconds());
+    const name = "pasted-image-" + stamp + (index ? "-" + (index + 1) : "") + "." + (extensions[mime] || "png");
+    try {
+      return new File([blob], name, { type: mime, lastModified: Date.now() });
+    } catch (error) {
+      try { Object.defineProperty(blob, "name", { value: name, configurable: true }); } catch (ignored) { /* ignore */ }
+      return blob;
+    }
+  }
+
+  function clipboardImageFiles(clipboard) {
+    if (!clipboard) return [];
+    const images = [];
+    const items = clipboard.items ? Array.from(clipboard.items) : [];
+    items.forEach(function (item) {
+      if (!item || item.kind !== "file" || !isImageFileMime(item.type)) return;
+      const file = item.getAsFile ? item.getAsFile() : null;
+      if (file) images.push(file);
+    });
+    if (images.length) return images;
+    const files = clipboard.files ? Array.from(clipboard.files) : [];
+    return files.filter(function (file) { return file && isImageFileMime(file.type); });
+  }
+
+  function wireChatAttachmentIntake(form) {
+    if (!form || form.dataset.attachmentIntake === "1") return;
+    form.dataset.attachmentIntake = "1";
+    form.addEventListener("paste", function (event) {
+      if (event.target && event.target.disabled) return;
+      const clipboard = event.clipboardData || window.clipboardData;
+      const images = clipboardImageFiles(clipboard);
+      if (!images.length) return;
+      event.preventDefault();
+      uploadChatFiles(images.map(pastedImageFile));
+    });
+    function hasDraggedFiles(event) {
+      const transfer = event.dataTransfer;
+      if (!transfer) return false;
+      const types = Array.from(transfer.types || []);
+      return types.indexOf("Files") >= 0 || (transfer.files && transfer.files.length > 0);
+    }
+    function clearDragState() {
+      form.classList.remove("is-dragover");
+    }
+    form.addEventListener("dragenter", function (event) {
+      if (!hasDraggedFiles(event)) return;
+      event.preventDefault();
+      form.classList.add("is-dragover");
+    });
+    form.addEventListener("dragover", function (event) {
+      if (!hasDraggedFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      form.classList.add("is-dragover");
+    });
+    form.addEventListener("dragleave", function (event) {
+      if (!form.classList.contains("is-dragover")) return;
+      if (event.relatedTarget && form.contains(event.relatedTarget)) return;
+      clearDragState();
+    });
+    form.addEventListener("drop", function (event) {
+      if (!hasDraggedFiles(event)) return;
+      event.preventDefault();
+      clearDragState();
+      if (event.target && event.target.disabled) return;
+      const transfer = event.dataTransfer;
+      const files = Array.from((transfer && transfer.files) || []);
+      if (files.length) uploadChatFiles(files.map(function (file, index) {
+        return isImageFileMime(file.type) ? pastedImageFile(file, index) : file;
+      }));
+    });
+  }
+
   function renderChatAttachments() {
     const tray = app.chat.attachmentTray;
     if (!tray) return;
@@ -4036,7 +4529,15 @@
     items.forEach(function (item) {
       if (!item) return;
       const chip = el("div", "chat-attachment-chip" + (item.status === "uploading" ? " is-uploading" : item.status === "error" ? " is-error" : ""));
-      chip.appendChild(makeIcon("file"));
+      if (item.previewUrl) {
+        const thumb = el("img", "chat-attachment-thumb");
+        thumb.src = item.previewUrl;
+        thumb.alt = "";
+        thumb.draggable = false;
+        chip.appendChild(thumb);
+      } else {
+        chip.appendChild(makeIcon("file"));
+      }
       const copy = el("span", "chat-attachment-copy");
       copy.appendChild(el("span", "chat-attachment-name", item.name || "file"));
       const metaText = item.status === "uploading"
@@ -4082,6 +4583,7 @@
   }
 
   function removeChatAttachment(item) {
+    disposeAttachmentPreview(item);
     app.chat.attachments = (app.chat.attachments || []).filter(function (entry) { return entry !== item; });
     if (item && item.status === "error") {
       const hasOtherError = (app.chat.attachments || []).some(function (entry) { return entry && entry.status === "error"; });
@@ -4113,6 +4615,10 @@
     if (list.length > room && !notice) notice = "You can add up to " + MAX_CHAT_FILES + " files per message.";
     if (notice) showAttachmentError(notice);
     const pending = accepted.map(function (file) {
+      let previewUrl = "";
+      if (isImageFileMime(file.type)) {
+        try { previewUrl = URL.createObjectURL(file); } catch (error) { previewUrl = ""; }
+      }
       const item = {
         localId: "upload-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
         name: file.name || "file",
@@ -4120,7 +4626,8 @@
         mime: file.type || "application/octet-stream",
         status: "uploading",
         id: "",
-        error: ""
+        error: "",
+        previewUrl: previewUrl
       };
       app.chat.attachments.push(item);
       return { file: file, item: item };
@@ -4170,6 +4677,7 @@
     });
     form.appendChild(tray);
     form.appendChild(fileInput);
+    wireChatAttachmentIntake(form);
     app.chat.attachmentTray = tray;
     renderChatAttachments();
     return fileInput;
@@ -4178,8 +4686,8 @@
   function buildChatAttachButton(fileInput) {
     const attach = el("button", "icon-btn chat-attach-btn");
     attach.type = "button";
-    attach.title = "Add files (PNG, DOCX, PDF, text\u2026)";
-    attr(attach, "aria-label", "Add files");
+    attach.title = "Add files or paste an image (PNG, JPG, DOCX, PDF, text\u2026)";
+    attr(attach, "aria-label", "Add files or paste an image");
     attach.appendChild(makeIcon("plus"));
     attach.addEventListener("click", function () { if (fileInput) fileInput.click(); });
     return attach;
@@ -4187,7 +4695,8 @@
 
   function placeholderConversation(result, message, attachments) {
     const now = new Date().toISOString();
-    const provider = result.provider === "opencode" ? "opencode" : result.provider === "freebuff" ? "freebuff" : "deepai";
+    const resultProvider = textValue(result.provider).toLowerCase();
+    const provider = isChatProvider(resultProvider) ? resultProvider : "deepai";
     const deepaiLink = provider === "deepai" ? "t3-thread://v1/" + result.threadId : null;
     return {
       id: result.threadId,
@@ -4210,10 +4719,10 @@
       activity: null,
       changedFiles: [],
       sessionInfo: null,
-      cwd: null,
+      cwd: result.cwd || null,
       link: provider === "freebuff" ? "freebuff://open" : deepaiLink,
       chatUrl: provider === "freebuff" ? "freebuff://open" : deepaiLink,
-      source: provider === "deepai" ? "DeepAI Code local state" : provider === "freebuff" ? "Freebuff CLI local chat" : "OpenCode CLI"
+      source: provider === "deepai" ? "DeepAI Code local state" : provider === "freebuff" ? "Freebuff CLI local chat" : provider === "opencode" ? "OpenCode CLI" : chatProviderLabel(provider) + " API"
     };
   }
 
@@ -4239,6 +4748,10 @@
       if (errorNode) { errorNode.hidden = false; errorNode.textContent = text; }
       if (submit) { submit.disabled = app.newChat.busy; submit.classList.toggle("is-busy", app.newChat.busy); }
     };
+    if (!chatProviderSelectable(selection.provider)) {
+      showNewChatError("No chat provider is ready. Add a custom provider in Settings, or install a local provider and its helper.");
+      return;
+    }
     if (chatAttachmentsBusy()) {
       showNewChatError("Wait for the files to finish uploading.");
       return;
@@ -4282,7 +4795,7 @@
       rememberChatSelection(selection.provider, selection.model, selection.effort);
       app.chat.provider = result.provider;
       app.chat.threadId = result.threadId;
-      app.chat.attachments = [];
+      clearChatAttachments();
       app.chat.conversation = placeholderConversation(result, sentText, attachments);
       app.chat.error = null;
       app.chat.localError = null;
@@ -4322,15 +4835,55 @@
     input.style.height = next + "px";
   }
 
+  function customProviderNoticeText(providerId) {
+    const info = customChatProviderInfo(providerId);
+    if (!info) return "";
+    if (info.modelsError) return info.modelsError;
+    if (!info.loaded) return "Loading models\u2026";
+    if (!info.models.length) return "No chat models found for this provider.";
+    return "";
+  }
+
+  function newChatProviderNoticeText(providerId) {
+    if (!chatProviderOptions().length) {
+      return "No chat provider is ready. Add a custom provider in Settings, or install a local provider and its helper.";
+    }
+    if (isBuiltinChatProvider(providerId)) return "";
+    return customProviderNoticeText(providerId);
+  }
+
+  function syncNewChatProviderNote(form) {
+    if (!form) return;
+    const selection = currentNewChatSelection();
+    const noteText = newChatProviderNoticeText(selection.provider);
+    let note = form.querySelector(".chat-new-provider-note");
+    if (!noteText) {
+      if (note) note.remove();
+      return;
+    }
+    if (!note) {
+      note = el("p", "chat-new-provider-note");
+      attr(note, "role", "status");
+      const pickers = form.querySelector(".chatgpt-home-pickers");
+      if (pickers && pickers.parentNode === form) form.insertBefore(note, pickers.nextSibling);
+      else form.appendChild(note);
+    }
+    note.textContent = noteText;
+    note.title = noteText;
+  }
+
   function buildNewChatPickers() {
     const selection = currentNewChatSelection();
     app.newChat.provider = selection.provider;
     app.newChat.model = selection.model;
     app.newChat.effort = selection.effort;
+    const selectable = chatProviderSelectable(selection.provider);
+    const builtin = selectable && isBuiltinChatProvider(selection.provider);
     const row = el("div", "chatgpt-home-pickers");
     const modelSelect = el("select", "chatgpt-home-model");
     attr(modelSelect, "aria-label", "Model for new chat");
     modelSelect.title = "Model for new chat";
+    modelSelect.disabled = !selectable;
     fillChatModelOptions(modelSelect, selection.provider, selection.model, chatModelName(selection.provider, selection.model) || selection.model || "Model");
     const modelField = el("div", "chatgpt-picker chatgpt-picker-model");
     modelField.appendChild(modelSelect);
@@ -4341,13 +4894,15 @@
     const effortField = el("div", "chatgpt-picker chatgpt-picker-effort");
     effortField.appendChild(effortSelect);
     row.appendChild(modelField);
-    row.appendChild(effortField);
+    if (builtin) row.appendChild(effortField);
     refreshSelectControl(modelSelect);
-    refreshSelectControl(effortSelect);
+    if (builtin) refreshSelectControl(effortSelect);
     function replacePickers() {
       if (!row.parentNode) return;
+      const form = row.parentNode;
       const fresh = buildNewChatPickers();
-      row.parentNode.replaceChild(fresh, row);
+      form.replaceChild(fresh, row);
+      syncNewChatProviderNote(form);
     }
     function clearNewChatError() {
       app.newChat.error = null;
@@ -4387,7 +4942,7 @@
     const newFileInput = buildChatAttachmentTray(form);
     const messageInput = el("textarea", "chat-new-message");
     messageInput.rows = 1;
-    messageInput.placeholder = "Ask Harbor anything.";
+    messageInput.placeholder = "Ask Harbor anything, or paste an image.";
     attr(messageInput, "aria-label", "Ask Harbor anything.");
     messageInput.value = app.newChat.message || "";
     messageInput.addEventListener("input", function () {
@@ -4396,6 +4951,7 @@
       if (errorNode && !errorNode.hidden) { errorNode.hidden = true; errorNode.textContent = ""; app.newChat.error = null; }
     });
     messageInput.addEventListener("keydown", function (event) {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         form.requestSubmit();
@@ -4405,6 +4961,7 @@
     const pickers = buildNewChatPickers();
     pickers.insertBefore(buildAudioBgToggleButton("chat-audio-toggle"), pickers.firstChild);
     form.appendChild(pickers);
+    syncNewChatProviderNote(form);
     const actions = el("div", "chat-new-actions chatgpt-composer-actions");
     const attach = buildChatAttachButton(newFileInput);
     attach.classList.add("chatgpt-attach");
@@ -4442,7 +4999,7 @@
     app.chat.modelBusy = false;
     app.chat.modelBusyText = "";
     app.chat.modelError = null;
-    if (!keepAttachments) app.chat.attachments = [];
+    if (!keepAttachments) clearChatAttachments();
     app.chat.attachmentTray = null;
     app.chat.sessionOpen = false;
     app.chat.listOpen = false;
@@ -4472,15 +5029,16 @@
     const provider = textValue(conversation.provider);
     const model = textValue(conversation.model);
     const effort = textValue(conversation.effort);
-    const signature = [provider, model, effort, app.chat.modelBusy ? (app.chat.modelBusyText || "1") : "0", app.chat.modelError || ""].join("|");
+    const builtin = isBuiltinChatProvider(provider);
+    const customInfo = builtin ? null : customChatProviderInfo(provider);
+    const customNotice = customInfo ? customInfo.modelsError : "";
+    const signature = [provider, model, effort, app.chat.modelBusy ? (app.chat.modelBusyText || "1") : "0", app.chat.modelError || "", customNotice].join("|");
     if (!force && domChat.modelSignature === signature) return;
     domChat.modelSignature = signature;
     const bar = domChat.modelBar;
     bar.replaceChildren();
 
     if (isChatProvider(provider)) {
-
-
       const selection = chatSelectionList(function (nextProvider, nextModel) { switchChatModel(nextProvider, nextModel); });
       const selectionSelect = selection.querySelector("select");
       if (selectionSelect && app.chat.modelBusy) {
@@ -4488,23 +5046,31 @@
         refreshSelectControl(selectionSelect);
       }
       bar.appendChild(selection);
-      const effortField = el("label", "chat-model-field");
-      const effortSelect = el("select", "chat-model-effort");
-      attr(effortSelect, "aria-label", "Effort");
-      effortSelect.title = "Effort";
-      fillEffortSelect(effortSelect, provider, model, effort);
-      effortSelect.addEventListener("change", function () { changeChatModel(model, effortSelect.value); });
-      effortField.appendChild(effortSelect);
-      bar.appendChild(effortField);
-      refreshSelectControl(effortSelect);
-      if (app.chat.modelBusy) {
-        effortSelect.disabled = true;
+      let effortSelect = null;
+      if (builtin) {
+        const effortField = el("label", "chat-model-field");
+        effortSelect = el("select", "chat-model-effort");
+        attr(effortSelect, "aria-label", "Effort");
+        effortSelect.title = "Effort";
+        fillEffortSelect(effortSelect, provider, model, effort);
+        effortSelect.addEventListener("change", function () { changeChatModel(model, effortSelect.value); });
+        effortField.appendChild(effortSelect);
+        bar.appendChild(effortField);
         refreshSelectControl(effortSelect);
+      }
+      if (app.chat.modelBusy) {
+        if (effortSelect) {
+          effortSelect.disabled = true;
+          refreshSelectControl(effortSelect);
+        }
         bar.appendChild(el("span", "chat-model-status", app.chat.modelBusyText || "Switching model…"));
       } else if (app.chat.modelError) {
         bar.appendChild(el("span", "chat-model-error", app.chat.modelError));
-      } else if (provider === "opencode" || provider === "freebuff") {
+      } else if (provider === "opencode" || provider === "freebuff" || !builtin) {
         bar.appendChild(el("span", "chat-model-hint", "Applies on the next message"));
+      }
+      if (customNotice && !app.chat.modelError) {
+        bar.appendChild(el("span", "chat-model-note", customNotice));
       }
     } else {
       const providerWrap = el("div", "chat-model-provider");
@@ -4606,7 +5172,7 @@
       app.chat.detailState = {};
       app.chat.provider = result.provider;
       app.chat.threadId = result.threadId;
-      app.chat.attachments = [];
+      clearChatAttachments();
       app.chat.attachmentTray = null;
       app.chat.draft = "";
       app.chat.error = null;
@@ -4783,6 +5349,7 @@
       button.title = state.close;
     });
     syncChatRailToggle(state);
+    if (app.section === "chat") scheduleChatJumpUpdate();
   }
 
   function setChatRailOpen(open, options) {
@@ -4903,6 +5470,7 @@
       updateChatComposerState();
     });
     input.addEventListener("keydown", function (event) {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         sendChatMessage();
@@ -4943,7 +5511,7 @@
     send.appendChild(makeIcon("send"));
     buttons.appendChild(send);
     side.appendChild(buttons);
-    side.appendChild(el("span", "chat-composer-hint", "Enter to send or queue \u00b7 Shift+Enter for a new line \u00b7 " + keybindLabel("spawnAgents") + " to spawn agents"));
+    side.appendChild(el("span", "chat-composer-hint", "Enter to send or queue \u00b7 Shift+Enter for a new line \u00b7 Paste or drop images \u00b7 " + keybindLabel("spawnAgents") + " to spawn agents"));
     form.appendChild(side);
     const error = el("p", "chat-composer-error");
     attr(error, "role", "alert");
@@ -5000,6 +5568,7 @@
     if (domChat.input) attr(domChat.input, "aria-label", "Message " + (textValue(conversation.title) || "agent"));
     if (domChat.modelBar) renderChatModelBar(conversation);
     if (domChat.session) renderChatSession(domChat.session, conversation);
+    const wasAtBottom = domChat.messages ? (app.chat.followBottom !== false && chatAtScrollEnd(domChat.messages, 24)) : true;
     if (domChat.messages) renderChatMessages(domChat.messages, conversation);
     if (domChat.activity) renderChatActivity(domChat.activity, conversation);
     if (domChat.changes) renderChatChanges(domChat.changes, conversation);
@@ -5007,11 +5576,14 @@
     renderChatQueue();
     const count = Array.isArray(conversation.messages) ? conversation.messages.length : 0;
     const key = chatKey(conversation.provider, conversation.id);
-    if (domChat.messages && (opts.forceScroll || key !== app.chat.lastConversationKey || count > app.chat.lastMessageCount)) {
-      window.requestAnimationFrame(function () { domChat.messages.scrollTop = domChat.messages.scrollHeight; });
+    const forceFollow = Boolean(opts.forceScroll || key !== app.chat.lastConversationKey);
+    if (domChat.messages && (forceFollow || (count > app.chat.lastMessageCount && wasAtBottom && app.chat.followBottom !== false))) {
+      if (forceFollow) app.chat.followBottom = true;
+      scheduleChatBottomScroll(domChat.messages);
     }
     app.chat.lastConversationKey = key;
     app.chat.lastMessageCount = count;
+    scheduleChatJumpUpdate();
   }
 
   function chatZoomLabel(value) {
@@ -5024,6 +5596,7 @@
     if (rootStyle && typeof rootStyle.setProperty === "function") rootStyle.setProperty("--chat-zoom", String(app.prefs.chatZoom));
     const zoomLabel = byId("chatMenuZoom");
     if (zoomLabel) zoomLabel.textContent = chatZoomLabel(app.prefs.chatZoom);
+    if (app.section === "chat") scheduleChatJumpUpdate();
     return app.prefs.chatZoom;
   }
 
@@ -5105,10 +5678,65 @@
     announce((open ? "Expanded " : "Collapsed ") + list.length + (list.length === 1 ? " detail." : " details."));
   }
 
+  function updateChatJumpButton() {
+    const domChat = app.chat.dom;
+    if (!domChat || !domChat.messages || !domChat.jumpLatest) return;
+    const container = domChat.messages;
+    const gap = container.scrollHeight - container.scrollTop - container.clientHeight;
+    domChat.jumpLatest.hidden = !(container.scrollHeight > container.clientHeight + 1 && gap > 96);
+  }
+
+  function scheduleChatJumpUpdate() {
+    if (app.chat.jumpFrame) return;
+    app.chat.jumpFrame = window.requestAnimationFrame(function () {
+      app.chat.jumpFrame = 0;
+      updateChatJumpButton();
+    });
+  }
+
+  function cancelChatBottomScroll() {
+    if (app.chat.scrollFrame) {
+      window.cancelAnimationFrame(app.chat.scrollFrame);
+      app.chat.scrollFrame = 0;
+    }
+  }
+
+  function scheduleChatBottomScroll(container) {
+    if (!container) return;
+    cancelChatBottomScroll();
+    app.chat.scrollFrame = window.requestAnimationFrame(function () {
+      app.chat.scrollFrame = 0;
+      if (app.chat.followBottom === false) return;
+      if (app.chat.dom && app.chat.dom.messages && app.chat.dom.messages !== container) return;
+      container.scrollTop = container.scrollHeight;
+      app.chat.lastScrollTop = container.scrollTop;
+      updateChatJumpButton();
+    });
+  }
+
+  function handleChatScroll() {
+    const container = app.chat.dom && app.chat.dom.messages;
+    if (!container) return;
+    const top = container.scrollTop;
+    const previous = Number(app.chat.lastScrollTop) || 0;
+    if (chatAtScrollEnd(container, 24)) {
+      app.chat.followBottom = true;
+    } else if (top < previous - 2) {
+      app.chat.followBottom = false;
+      cancelChatBottomScroll();
+    }
+    app.chat.lastScrollTop = top;
+    scheduleChatJumpUpdate();
+  }
+
   function scrollChatToLatest() {
     const container = app.chat.dom && app.chat.dom.messages;
     if (!container) return;
-    window.requestAnimationFrame(function () { container.scrollTop = container.scrollHeight; });
+    app.chat.followBottom = true;
+    scheduleChatBottomScroll(container);
+    if (typeof container.focus === "function") {
+      try { container.focus({ preventScroll: true }); } catch (error) {   }
+    }
     announce("Scrolled to latest message.");
   }
 
@@ -5249,7 +5877,7 @@
       { separator: true },
       { label: "Expand all details", icon: "expandAll", disabled: !detailsCount, run: function () { setChatDetailsOpen(container, true); } },
       { label: "Collapse all details", icon: "collapseAll", disabled: !detailsCount, run: function () { setChatDetailsOpen(container, false); } },
-      { label: "Scroll to latest", icon: "arrowDown", run: scrollChatToLatest },
+      { label: "Jump to latest", icon: "arrowDown", disabled: !messages.length, run: scrollChatToLatest },
       { separator: true },
       { label: "Zoom out", icon: "zoomOut", hint: chatZoomLabel(Math.max(CHAT_ZOOM_MIN, app.prefs.chatZoom - CHAT_ZOOM_STEP)), disabled: app.prefs.chatZoom <= CHAT_ZOOM_MIN, run: function () { adjustChatZoom(-CHAT_ZOOM_STEP); } },
       { label: "Zoom in", icon: "zoomIn", hint: chatZoomLabel(Math.min(CHAT_ZOOM_MAX, app.prefs.chatZoom + CHAT_ZOOM_STEP)), disabled: app.prefs.chatZoom >= CHAT_ZOOM_MAX, run: function () { adjustChatZoom(CHAT_ZOOM_STEP); } },
@@ -5897,6 +6525,7 @@
     attr(messages, "tabindex", "0");
     attr(messages, "aria-label", "Chat messages. Right-click for actions.");
     messages.addEventListener("contextmenu", function (event) { openChatContextMenu(event, messages); });
+    messages.addEventListener("scroll", handleChatScroll, { passive: true });
     messages.addEventListener("keydown", function (event) {
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
         event.preventDefault();
@@ -5904,6 +6533,13 @@
         openChatContextMenu({ target: messages, clientX: rect.left + 32, clientY: rect.top + 32, preventDefault: function () {} }, messages);
       }
     });
+    const jumpLatest = el("button", "chat-jump-latest");
+    jumpLatest.type = "button";
+    jumpLatest.hidden = true;
+    jumpLatest.title = "Jump to the latest message";
+    jumpLatest.appendChild(makeIcon("arrowDown"));
+    jumpLatest.appendChild(el("span", "", "Jump to latest"));
+    jumpLatest.addEventListener("click", function () { scrollChatToLatest(); });
     body.appendChild(messages);
     const side = el("aside", "chat-side-panels");
     side.id = "chatSessionPanel";
@@ -5933,11 +6569,14 @@
     changesPanel.appendChild(changes);
     side.appendChild(changesPanel);
     body.appendChild(side);
+    body.appendChild(jumpLatest);
     main.appendChild(body);
 
     const composer = el("div", "chat-composer-wrap");
     main.appendChild(composer);
-    app.chat.dom = { list: list, main: main, title: title, titleRow: titleRow, titleInput: null, modelBar: modelBar, session: session, body: body, messages: messages, activity: activity, changes: changes };
+    app.chat.dom = { list: list, main: main, title: title, titleRow: titleRow, titleInput: null, modelBar: modelBar, session: session, body: body, messages: messages, jumpLatest: jumpLatest, activity: activity, changes: changes };
+    app.chat.followBottom = true;
+    app.chat.lastScrollTop = 0;
     applyChatPanelState(body);
     renderChatComposer(composer, conversation);
     renderChatModelBar(conversation, true);
@@ -5977,6 +6616,9 @@
     app.chat.conversation = null;
     app.chat.lastMessageCount = 0;
     app.chat.lastConversationKey = "";
+    app.chat.followBottom = true;
+    app.chat.lastScrollTop = 0;
+    cancelChatBottomScroll();
     if (app.section === "chat") renderContent();
     try {
       const payload = await requestJSON(CHAT_URL + "?provider=" + encodeURIComponent(app.chat.provider) + "&id=" + encodeURIComponent(app.chat.threadId));
@@ -6129,6 +6771,7 @@
         area.addEventListener("input", function () { app.chat.queueEditDraft = area.value; });
         area.addEventListener("keydown", function (event) {
           if (event.key === "Escape") { event.preventDefault(); cancelChatQueueEdit(); }
+          if (event.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); saveChatQueueEdit(item.id); }
         });
         editor.appendChild(area);
@@ -6330,7 +6973,7 @@
     app.chat.draft = "";
     const input = app.chat.dom && app.chat.dom.input;
     if (input && input.isConnected) input.value = "";
-    app.chat.attachments = [];
+    clearChatAttachments();
     saveChatQueues();
     renderChatAttachments();
     renderChatQueue();
@@ -6376,14 +7019,24 @@
     };
     conversation.messages = Array.isArray(conversation.messages) ? conversation.messages : [];
     conversation.messages.push(optimistic);
+    const sentPreviews = new Map();
     if (!fromQueue) {
       app.chat.draft = "";
       if (input) input.value = "";
       const sentIds = new Set(attachments.map(function (file) { return file.id; }));
-      app.chat.attachments = (app.chat.attachments || []).filter(function (item) { return !(item && sentIds.has(item.id)); });
+      const keptAttachments = [];
+      (app.chat.attachments || []).forEach(function (item) {
+        if (item && sentIds.has(item.id)) {
+          sentPreviews.set(item.id, item.previewUrl || "");
+          disposeAttachmentPreview(item);
+        } else {
+          keptAttachments.push(item);
+        }
+      });
+      app.chat.attachments = keptAttachments;
       renderChatAttachments();
     }
-    updateChatDom(conversation, { forceScroll: true });
+    updateChatDom(conversation, { forceScroll: !fromQueue || app.chat.followBottom !== false });
     renderChatQueue();
     try {
       const result = await requestJSON(CHAT_SEND_URL, {
@@ -6438,7 +7091,7 @@
         const known = new Set((app.chat.attachments || []).map(function (item) { return item && item.id; }));
         attachments.slice().reverse().forEach(function (file) {
           if (file && file.id && !known.has(file.id)) {
-            app.chat.attachments.unshift({ localId: "restore-" + file.id, id: file.id, name: file.name || "file", size: file.size || 0, mime: file.mime || "application/octet-stream", status: "ready", error: "" });
+            app.chat.attachments.unshift({ localId: "restore-" + file.id, id: file.id, name: file.name || "file", size: file.size || 0, mime: file.mime || "application/octet-stream", status: "ready", error: "", previewUrl: sentPreviews.get(file.id) || "" });
           }
         });
         renderChatAttachments();
@@ -6463,7 +7116,7 @@
     app.chat.conversation = null;
     app.chat.error = null;
     app.chat.draft = "";
-    app.chat.attachments = [];
+    clearChatAttachments();
     app.chat.attachmentTray = null;
     app.chat.modelError = null;
     app.chat.modelBusy = false;
@@ -6471,6 +7124,9 @@
     app.chat.queueEditDraft = null;
     app.chat.sessionOpen = false;
     app.chat.listOpen = false;
+    app.chat.followBottom = true;
+    app.chat.lastScrollTop = 0;
+    cancelChatBottomScroll();
     if (app.section !== "chat") navigateTo("chat", false);
     else renderContent();
     if (!app.chat.conversations) loadConversations();
@@ -6931,10 +7587,32 @@
       const result = await requestJSON(PROVIDERS_URL);
       if (result && Array.isArray(result.providers)) app.providers = asArray(result.providers);
     } catch (error) {
-      app.providers = fallbackProviders();
+      const prior = Array.isArray(app.providers) ? app.providers : [];
+      app.providers = fallbackProviders().map(function (provider) {
+        if (!isCustomProviderId(provider.id)) return provider;
+        const existing = prior.find(function (item) { return item && item.id === provider.id && Array.isArray(item.models); });
+        if (existing) return Object.assign({}, provider, { models: existing.models, modelsError: existing.modelsError || "", modelsSource: existing.modelsSource || "" });
+        return Object.assign({}, provider, { models: [], modelsError: "Could not load models from the Harbor server.", modelsSource: "" });
+      });
     } finally {
       app.providersLoading = false;
       if (dom.connectionsBody && dom.connectionsBody.isConnected) renderDrawer();
+      refreshChatModelPickers();
+    }
+  }
+
+  function refreshChatModelPickers() {
+    if (app.section !== "chat") return;
+    if (app.chat.conversation) {
+      renderChatModelBar(app.chat.conversation, true);
+      return;
+    }
+    const row = document.querySelector(".chatgpt-home-pickers");
+    if (row && row.parentNode) {
+      const form = row.parentNode;
+      const fresh = buildNewChatPickers();
+      form.replaceChild(fresh, row);
+      syncNewChatProviderNote(form);
     }
   }
 
@@ -7124,6 +7802,13 @@
       form.appendChild(urlField);
 
       const actions = el("div", "connection-actions");
+      let installMcp = null;
+      if (providerId === "freebuff" && connection.mcpInstalled === false) {
+        installMcp = el("button", "btn btn-sm", "Install MCP");
+        installMcp.type = "button";
+        installMcp.title = "Install the Freebuff MCP bridge with npm.";
+        installMcp.addEventListener("click", function () { runConnectionAction("install-mcp", connection, key, card, message, null, urlInput, protocolSelect); });
+      }
       const save = el("button", "btn btn-sm", "Save");
       save.type = "submit";
       const test = el("button", "btn btn-sm", "Test");
@@ -7142,6 +7827,7 @@
         app.removeConfirm = null;
         runConnectionAction("remove", connection, key, card, message, null, urlInput, protocolSelect);
       });
+      if (installMcp) actions.appendChild(installMcp);
       actions.appendChild(save);
       actions.appendChild(test);
       actions.appendChild(remove);
@@ -7165,6 +7851,16 @@
   }
 
   function chatModelOptions(providerId) {
+    const custom = customChatProviderInfo(providerId);
+    if (custom) {
+      const map = new Map();
+      (custom.models || []).forEach(function (model) {
+        const id = textValue(model && model.id);
+        if (!id) return;
+        map.set(id, { id: id, label: textValue(model.label) || id, efforts: [], contextWindow: toNumber(model.contextWindow) });
+      });
+      return Array.from(map.values());
+    }
     const spec = SETTINGS_PREFS.find(function (item) { return item.id === providerId; });
     if (!spec) return [];
     const map = new Map();
@@ -7531,7 +8227,7 @@
 
   function audioListeningState() {
     if (app.audio.capturing) return Boolean(app.audio.audible);
-    return mediaAudioPlaying();
+    return mediaAudioPlaying() || Boolean(app.audio.systemActive);
   }
 
   function audioAutoEqualizerOn() {
@@ -7588,7 +8284,12 @@
   }
 
   function syncAudioBackground() {
-    const ambientActive = Boolean(!app.audio.capturing && mediaAudioPlaying() && effectiveAudioBackground() === "visualizer");
+    const followSystem = Boolean(app.auth.unlocked && !app.audio.capturing && !app.audio.starting && audioBackgroundEnabled());
+    if (window.HarborAudioBg && typeof window.HarborAudioBg.setFollow === "function") {
+      try { window.HarborAudioBg.setFollow(followSystem); } catch (error) { console.warn("Harbor audio background failed:", error); }
+    }
+    const soundDetected = Boolean(mediaAudioPlaying() || app.audio.systemActive);
+    const ambientActive = Boolean(!app.audio.capturing && soundDetected && effectiveAudioBackground() === "visualizer");
     if (window.HarborAudioBg && typeof window.HarborAudioBg.setAmbient === "function") {
       try { window.HarborAudioBg.setAmbient(ambientActive); } catch (error) { console.warn("Harbor audio background failed:", error); }
     }
@@ -7653,6 +8354,7 @@
     app.audio.audible = app.audio.capturing && Boolean(state.audible);
     app.audio.source = textValue(state.source);
     app.audio.error = textValue(state.error);
+    app.audio.systemActive = Boolean(state.systemActive);
     if (app.audio.capturing) app.audio.menuOpen = false;
     syncAudioBackground();
     updateThemeAudioUi();
@@ -7719,9 +8421,11 @@
     const starting = Boolean(app.audio.starting);
     const audible = capturing && Boolean(app.audio.audible);
     const autoOn = audioAutoEqualizerOn();
+    const systemPlaying = !capturing && !starting && Boolean(app.audio.systemActive);
     const mediaPlaying = !capturing && !starting && mediaAudioPlaying();
-    const following = mediaPlaying && autoOn;
-    const autoBars = mediaPlaying && effectiveAudioBackground() === "visualizer";
+    const soundPlaying = mediaPlaying || systemPlaying;
+    const following = soundPlaying && autoOn;
+    const autoBars = soundPlaying && effectiveAudioBackground() === "visualizer";
 
 
     const listening = capturing;
@@ -7750,7 +8454,7 @@
       if (error) copy = error;
       else if (starting) copy = "Waiting for audio access. Pick a tab or screen in the browser prompt.";
       else if (waiting) copy = "Listening for audio. Start playback to make the visualizer react.";
-      else if (following) copy = "Media is playing. The equalizer switches automatically.";
+      else if (following) copy = "Sound is playing. The equalizer switches automatically.";
       status.hidden = !copy;
       status.textContent = copy;
       status.classList.toggle("is-error", Boolean(error));
@@ -8036,6 +8740,175 @@
     return section;
   }
 
+  function dependencyRows(data) {
+    const info = isRecord(data) ? data : {};
+    const skill = isRecord(info.skill) ? info.skill : {};
+    const freebuff = isRecord(info.freebuff) ? info.freebuff : {};
+    const deepai = isRecord(info.deepai) ? info.deepai : {};
+    return [
+      {
+        name: "Harbor skill",
+        ready: Boolean(skill.installed && skill.mcpRegistered),
+        state: skill.installed && skill.mcpRegistered ? "Installed" : skill.installed ? "MCP server not registered" : "Not installed",
+        note: skill.installed && skill.mcpRegistered
+          ? (textValue(skill.path) || "~/.agents/skills/harbor")
+          : "Copies the harbor skill to ~/.agents/skills/harbor and registers its MCP server."
+      },
+      {
+        name: "DeepAI Code",
+        ready: Boolean(deepai.installed),
+        state: deepai.installed ? "Found" : "Not installed",
+        note: deepai.installed
+          ? (textValue(deepai.appPath) || "Desktop app found")
+          : "Runs role agents in separate DeepAI Code conversations."
+      },
+      {
+        name: "Freebuff CLI",
+        ready: Boolean(freebuff.cliInstalled),
+        state: freebuff.cliInstalled ? "Found" : "Not installed",
+        note: freebuff.cliInstalled
+          ? (textValue(freebuff.cli) || "freebuff found")
+          : "Installs with npm install -g freebuff. Run freebuff login once after install."
+      },
+      {
+        name: "Freebuff MCP bridge",
+        ready: Boolean(freebuff.mcpInstalled),
+        state: freebuff.mcpInstalled ? ("Installed" + (textValue(freebuff.mcpVersion) ? " v" + textValue(freebuff.mcpVersion) : "")) : "Not installed",
+        note: freebuff.mcpInstalled
+          ? (textValue(freebuff.bridge) || "freebuff-mcp found")
+          : "Installs with npm install -g freebuff-mcp for Freebuff chat and tasks."
+      }
+    ];
+  }
+
+  function paintDependenciesSection() {
+    const body = dom.dependenciesBody;
+    if (!body || !body.isConnected) return;
+    const state = app.dependencies;
+    const data = isRecord(state.data) ? state.data : null;
+    body.replaceChildren();
+    if (data) {
+      const list = el("div", "dependency-list");
+      dependencyRows(data).forEach(function (row) {
+        const item = el("div", "dependency-row");
+        item.appendChild(el("span", "dependency-dot" + (row.ready ? " is-ready" : " is-missing")));
+        const copy = el("div", "dependency-copy");
+        const nameLine = el("div", "dependency-name-line");
+        nameLine.appendChild(el("span", "dependency-name", row.name));
+        nameLine.appendChild(el("span", "dependency-state", row.state));
+        copy.appendChild(nameLine);
+        copy.appendChild(el("span", "dependency-note", row.note));
+        item.appendChild(copy);
+        list.appendChild(item);
+      });
+      body.appendChild(list);
+    }
+    const actions = el("div", "dependencies-actions");
+    const button = el("button", "btn btn-sm dependencies-install-btn");
+    button.type = "button";
+    button.textContent = state.busy ? "Installing\u2026" : "Install dependencies";
+    button.disabled = state.busy || state.loading || !data;
+    button.addEventListener("click", function () { installDependencies(); });
+    actions.appendChild(button);
+    body.appendChild(actions);
+    dom.dependenciesButton = button;
+    let note = "";
+    let tone = "";
+    if (state.busy) {
+      note = "Installing missing tools. DeepAI Code downloads its official installer and can take a few minutes.";
+      tone = " is-pending";
+    } else if (state.message || state.error) {
+      const raw = state.message || state.error;
+      note = /^(Could not reach|Harbor server|Cannot reach|Failed to fetch|NetworkError)/i.test(raw)
+        ? "Could not reach the Harbor server. Check that Harbor is running, then try again."
+        : raw;
+      tone = state.tone === "error" || state.error ? " is-error" : "";
+    } else if (state.loading && !data) {
+      note = "Checking installed tools\u2026";
+      tone = " is-pending";
+    }
+    if (note) {
+      const status = el("p", "dependencies-status" + tone, note);
+      attr(status, "role", "status");
+      attr(status, "aria-live", "polite");
+      body.appendChild(status);
+    }
+  }
+
+  function buildDependenciesSection() {
+    const section = el("section", "settings-card settings-dependencies");
+    section.setAttribute("aria-labelledby", "dependenciesTitle");
+    const head = el("div", "drawer-section-head");
+    const title = el("h3", "setting-label", "Harbor skill and dependencies");
+    title.id = "dependenciesTitle";
+    head.appendChild(title);
+    head.appendChild(el("p", "drawer-intro", "The Harbor skill runs coding work in DeepAI Code and Freebuff CLI. Install what is missing on this computer."));
+    section.appendChild(head);
+    const body = el("div", "dependencies-body");
+    body.id = "dependenciesBody";
+    section.appendChild(body);
+    dom.dependenciesBody = body;
+    dom.dependenciesButton = null;
+    paintDependenciesSection();
+    return section;
+  }
+
+  async function loadDependencies(force) {
+    if (app.dependencies.loading) return;
+    if (app.dependencies.loaded && !force && app.dependencies.data) {
+      paintDependenciesSection();
+      return;
+    }
+    app.dependencies.loading = true;
+    if (!app.dependencies.data) {
+      app.dependencies.error = "";
+      paintDependenciesSection();
+    }
+    try {
+      const payload = await requestJSON(DEPENDENCIES_URL);
+      if (!isRecord(payload)) throw new Error("Harbor sent unexpected dependency data.");
+      app.dependencies.data = payload;
+      app.dependencies.loaded = true;
+      app.dependencies.error = "";
+    } catch (error) {
+      app.dependencies.error = errorMessage(error) || "Could not check dependencies.";
+    } finally {
+      app.dependencies.loading = false;
+      paintDependenciesSection();
+    }
+  }
+
+  async function installDependencies() {
+    if (app.dependencies.busy) return;
+    app.dependencies.busy = true;
+    app.dependencies.message = "";
+    app.dependencies.tone = "";
+    app.dependencies.error = "";
+    paintDependenciesSection();
+    try {
+      const result = await requestJSON(DEPENDENCIES_INSTALL_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        timeoutMs: 900000,
+        body: "{}"
+      });
+      if (!isRecord(result)) throw new Error("Harbor sent an unexpected install result.");
+      app.dependencies.data = result;
+      app.dependencies.loaded = true;
+      app.dependencies.message = firstString(result.message, result.ok ? "Dependencies are ready." : "Some dependencies could not be installed.");
+      app.dependencies.tone = result.ok ? "success" : "error";
+      await loadState({ silent: true, force: true });
+      await loadProviders();
+    } catch (error) {
+      app.dependencies.tone = "error";
+      app.dependencies.message = errorMessage(error) || "Dependency install failed.";
+    } finally {
+      app.dependencies.busy = false;
+      paintDependenciesSection();
+      announce(app.dependencies.message || "Dependencies updated.");
+    }
+  }
+
   function buildSettingsView(view) {
     dom.connectionsBody = null;
     dom.connectionsRail = null;
@@ -8045,6 +8918,8 @@
     dom.customProviderSubmit = null;
     dom.settingsScroll = null;
     dom.securityBody = null;
+    dom.dependenciesBody = null;
+    dom.dependenciesButton = null;
     const page = el("div", "settings-page");
     const intro = el("div", "settings-page-head");
     intro.appendChild(el("h2", "settings-page-title", "Settings"));
@@ -8057,6 +8932,11 @@
     const updates = buildUpdateSection();
     const prefs = buildPrefsSection();
     const keybinds = buildKeybindsSection();
+    const connectionsCard = page.querySelector(".connections-card");
+    const dependencies = buildDependenciesSection();
+    if (connectionsCard) connectionsCard.after(dependencies);
+    else if (footnote) page.insertBefore(dependencies, footnote);
+    else page.appendChild(dependencies);
     [themes, updates, prefs, keybinds].forEach(function (section) {
       if (footnote) page.insertBefore(section, footnote);
       else page.appendChild(section);
@@ -8072,6 +8952,7 @@
     applySidebarState(page);
     renderDrawer();
     renderSecuritySettings(page);
+    loadDependencies(true);
     if (!app.providers) loadProviders();
   }
 
@@ -8087,35 +8968,50 @@
     finally { app.providerActionBusy = false; await loadProviders(); if (dom.connectionsBody && dom.connectionsBody.isConnected) renderDrawer(); }
   }
 
-  async function submitCustomProvider(event) {
-    event.preventDefault();
-    const name = byId("customProviderName").value.trim();
-    const protocolSelect = byId("customProviderProtocol");
+  async function submitCustomProvider(form) {
+    if (app.providerActionBusy) return;
+    const root = form || byId("customProviderForm");
+    if (!root) return;
+    const field = function (id) { return root.querySelector("#" + id) || byId(id); };
+    const nameInput = field("customProviderName");
+    const protocolSelect = field("customProviderProtocol");
+    const urlInput = field("customProviderUrl");
+    const keyInput = field("customProviderKey");
+    const message = field("customProviderMessage");
+    if (!nameInput || !urlInput || !keyInput || !message) return;
+    const name = nameInput.value.trim();
     const protocol = protocolSelect ? protocolSelect.value : "openai";
-    const baseUrl = byId("customProviderUrl").value.trim();
-    const apiKey = byId("customProviderKey").value.trim();
-    const message = byId("customProviderMessage");
+    const baseUrl = urlInput.value.trim();
+    const apiKey = keyInput.value.trim();
     message.hidden = false;
     message.className = "connection-message is-error";
-    if (!name) { message.textContent = "Enter a provider name."; byId("customProviderName").focus(); return; }
+    if (!name) { message.textContent = "Enter a provider name."; nameInput.focus(); return; }
     if (protocol !== "openai" && protocol !== "anthropic") { message.textContent = "Choose the OpenAI SDK or the Anthropic SDK."; return; }
-    if (baseUrl && !/^https?:\/\//i.test(baseUrl)) { message.textContent = "Use a URL that starts with http:// or https://."; byId("customProviderUrl").focus(); return; }
+    if (baseUrl && !/^https?:\/\//i.test(baseUrl)) { message.textContent = "Use a URL that starts with http:// or https://."; urlInput.focus(); return; }
     app.providerActionBusy = true;
-    dom.customProviderSubmit.disabled = true;
+    if (dom.customProviderSubmit) dom.customProviderSubmit.disabled = true;
     message.className = "connection-message is-pending";
     message.textContent = "Adding provider…";
     try {
-
-      await requestJSON(CONNECTIONS_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, mode: "apiKey", protocol: protocol, baseUrl: baseUrl, apiKey: apiKey || undefined }) });
-      byId("customProviderForm").reset();
+      const result = await requestJSON(CONNECTIONS_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, mode: "apiKey", protocol: protocol, baseUrl: baseUrl, apiKey: apiKey || undefined }) });
+      if (result && result.ok === false) throw new Error(firstString(result.message, result.error) || "The server rejected the provider.");
+      const addedId = textValue(result && result.connection && result.connection.id);
+      root.reset();
       if (protocolSelect) { protocolSelect.value = "openai"; refreshSelectControl(protocolSelect); }
       message.className = "connection-message is-success";
       message.textContent = "Provider added.";
+      if (addedId) {
+        app.connectionsSelected = addedId;
+        app.removeConfirm = null;
+        app.connectionNotice.set(addedId, { tone: "success", text: "Provider added." });
+      }
       await loadState({ silent: true, force: true });
       await loadProviders();
     } catch (error) {
-      message.className = "connection-message is-error";
-      message.textContent = errorMessage(error);
+      const target = message.isConnected ? message : (byId("customProviderMessage") || message);
+      target.hidden = false;
+      target.className = "connection-message is-error";
+      target.textContent = errorMessage(error);
     } finally { app.providerActionBusy = false; if (dom.customProviderSubmit) dom.customProviderSubmit.disabled = false; if (dom.connectionsBody && dom.connectionsBody.isConnected) renderDrawer(); }
   }
 
@@ -8142,7 +9038,7 @@
     card.querySelectorAll("input, button").forEach(function (control) { control.disabled = true; });
     messageNode.hidden = false;
     messageNode.className = "connection-message is-pending";
-    messageNode.textContent = action === "save" ? "Saving…" : action === "remove" ? "Removing…" : "Testing…";
+    messageNode.textContent = action === "save" ? "Saving…" : action === "remove" ? "Removing…" : action === "install-mcp" ? "Installing MCP bridge…" : "Testing…";
 
     const apiKey = keyInput ? keyInput.value.trim() : "";
     const baseUrl = urlInput ? urlInput.value.trim() : "";
@@ -8174,6 +9070,21 @@
             (failed ? "Connection test failed." : "Connection test completed.")) +
             (latency === null ? "" : " (" + Math.max(0, Math.round(latency)) + " ms)")
         };
+      } else if (action === "install-mcp") {
+        const result = await requestJSON(MCP_FREEBUFF_INSTALL_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: 300000,
+          body: "{}"
+        });
+        if (!result || result.ok === false) {
+          throw new Error(firstString(result && result.error, result && result.message) || "MCP bridge install failed.");
+        }
+        const version = textValue(result.version);
+        notice = {
+          tone: "success",
+          text: (result.alreadyInstalled ? "Freebuff MCP bridge is already installed" : "Freebuff MCP bridge installed") + (version ? " (v" + version + ")" : "") + "."
+        };
       } else {
         await requestJSON(CONNECTIONS_URL + "/" + encodeURIComponent(provider), { method: "DELETE" });
         if (keyInput) keyInput.value = "";
@@ -8184,7 +9095,7 @@
       }
       if (action !== "remove") app.connectionNotice.set(key, notice);
       await loadState({ silent: true, force: true });
-      if (action === "remove") await loadProviders();
+      if (action === "remove" || action === "install-mcp") await loadProviders();
     } catch (error) {
       notice = { tone: "error", text: errorMessage(error) };
       app.connectionNotice.set(key, notice);
@@ -8697,10 +9608,10 @@
       ui.prompt.disabled = app.spawn.busy;
     }
     if (ui.promptHint) {
-      const folder = textValue(app.spawn.status && app.spawn.status.projectFolder) || "this project folder";
+      const folder = textValue(app.spawn.status && app.spawn.status.projectFolder) || "HarborChats";
       ui.promptHint.textContent = provider === "deepai"
-        ? "Starts real DeepAI Code chats in " + folder + ". Each chat opens in Chat when it starts."
-        : "Starts one Freebuff task in " + folder + ". The chat appears in Chat when Freebuff creates it.";
+        ? "Starts real DeepAI Code chats. Each chat gets its own folder in " + folder + "."
+        : "Starts one Freebuff task. It gets its own folder in " + folder + ".";
     }
     if (ui.close) ui.close.disabled = app.spawn.busy;
     if (ui.cancel) ui.cancel.disabled = app.spawn.busy;
@@ -9332,7 +10243,10 @@
     });
     window.addEventListener("resize", function () {
       if (window.innerWidth > 980) closeMobileNav();
-      if (app.section === "chat") applyChatRailState();
+      if (app.section === "chat") {
+        applyChatRailState();
+        scheduleChatJumpUpdate();
+      }
       document.querySelectorAll(".chat-input, .chat-new-message").forEach(function (input) {
         input.placeholder = chatInputPlaceholder();
       });
@@ -9594,6 +10508,7 @@
     startMediaPolling();
     renderAll();
     loadState();
+    loadProviders();
     if (app.section === "agents" || app.section === "chat") loadConversations();
   }
 

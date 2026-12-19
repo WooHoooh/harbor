@@ -796,3 +796,59 @@ html.has-audio-bg .app.is-chat .chat-queue-panel {
 .chatgpt-home-pickers .chat-audio-toggle {
   flex: 0 0 30px;
 }
+
+.chat-body > .chat-messages {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.chat-jump-latest {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+  justify-self: center;
+  z-index: 3;
+  display: inline-flex;
+  max-width: calc(100% - 24px);
+  margin: 0 0 18px;
+  padding: 7px 13px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--rd-hairline-strong, var(--line-strong));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rd-chat-soft, var(--panel-raised)) 92%, transparent);
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, .65);
+  color: var(--text);
+  font: 500 12px/1.2 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.chat-jump-latest[hidden] {
+  display: none;
+}
+
+.chat-jump-latest:hover {
+  border-color: var(--text-3);
+  background: color-mix(in srgb, var(--rd-chat-soft, var(--panel-raised)) 100%, transparent);
+}
+
+.chat-jump-latest:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.chat-jump-latest .icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+@media (max-width: 980px) {
+  .chat-jump-latest {
+    min-height: 40px;
+    margin-bottom: 12px;
+    padding: 8px 14px;
+  }
+}

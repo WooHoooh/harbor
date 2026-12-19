@@ -21,7 +21,7 @@ const { agents, notes, errors } = await collectLiveAgents();
   - Known helper/system processes are rejected before provider matching, including Electron children, Codex sandbox services, code-mode hosts, OpenCode pty daemons, crash handlers, and GPU processes. Provider-name matches also require a provider CLI/runtime signature, so plain `node`/`bun`/`python`/PowerShell helpers that merely mention a provider are ignored.
     The collector's own process, its shell runner and any WMI query are never emitted.
 - **State files** (missing/corrupt files become `notes`/`errors`):
-  - `~/.agents/skills/xqc-swarm/.state/deepai-threads.json`: one `deepai` agent per active thread
+  - `~/.agents/skills/harbor/.state/deepai-threads.json`: one `deepai` agent per active thread
     (title as name/task; terminal statuses skipped).
   - `.../.state/freebuff-agents.json`: `freebuff` agents with status `running`, `starting` or `configured`;
     a `pid` entry dedupes against the process scan.
