@@ -22,7 +22,8 @@ Settings), and the Freebuff usage lookup.
 The app is locked until you enter the PIN. Before login it shows only the lock
 screen, and every `/api` route except the auth endpoints returns `401`.
 
-Repository: <https://github.com/prsevend/harbor> · License: MIT
+## Harbor Docs
+if this readme seems confusing, please go to https://prsevend.github.io/harbor/docs for more information.
 
 ## Requirements
 
