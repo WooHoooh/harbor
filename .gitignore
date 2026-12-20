@@ -23,6 +23,11 @@ QA-REPORT*.md
 node_modules/
 tools/cloudflared.exe
 
+# Documentation site build output
+docs-site/dist/
+docs-site/.astro/
+site/docs/
+
 # Operating system files
 .DS_Store
 Thumbs.db

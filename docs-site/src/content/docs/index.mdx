@@ -1,0 +1,59 @@
+---
+title: Every agent. One harbor.
+description: Harbor documentation. Learn how to install Harbor, run it locally or on your network, connect providers, chat with agents, and understand every data source.
+template: splash
+hero:
+  title: 'Every agent.<br/><span class="hero-soft">One harbor.</span>'
+  tagline: Harbor shows what your coding agents are doing, what they cost, and where every token goes. It runs on your computer and stays out of your way.
+  actions:
+    - text: Get started
+      link: /harbor/docs/getting-started/
+      variant: primary
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/prsevend/harbor
+      variant: secondary
+      icon: github
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<ul class="hero-facts">
+  <li>Node 26+</li>
+  <li>Zero runtime dependencies</li>
+  <li>Local by default</li>
+  <li>MIT licensed</li>
+</ul>
+
+<CardGrid>
+  <LinkCard
+    title="Getting started"
+    description="Requirements, first start, PIN setup, LAN access and remote tunnels."
+    href="/harbor/docs/getting-started/"
+  />
+  <LinkCard
+    title="Using Harbor"
+    description="The dashboard, spend estimates, token usage ranges and the pages that make up the app."
+    href="/harbor/docs/using-harbor/"
+  />
+  <LinkCard
+    title="Chat and agents"
+    description="Chat with local and custom providers, attach files, queue messages and spawn agents."
+    href="/harbor/docs/using-harbor/chat/"
+  />
+  <LinkCard
+    title="Data sources"
+    description="Local files, databases and runtimes Harbor reads, plus the model catalog it builds."
+    href="/harbor/docs/reference/data-sources/"
+  />
+  <LinkCard
+    title="HTTP API"
+    description="Auth gate, session rules and every route the dashboard uses."
+    href="/harbor/docs/reference/api/"
+  />
+  <LinkCard
+    title="Privacy and security"
+    description="What stays local, what leaves the machine, and how the PIN and cookies are handled."
+    href="/harbor/docs/reference/privacy/"
+  />
+</CardGrid>
