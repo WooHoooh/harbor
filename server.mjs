@@ -30,6 +30,13 @@ import {
   storeChatAttachment,
 } from './conversations.mjs';
 import { getSpawnStatus, spawnAgents } from './spawn.mjs';
+import {
+  pollTermuxTask,
+  reportTermuxTask,
+  rotateTermuxToken,
+  termuxBridgeStatus,
+  verifyTermuxToken,
+} from './termux-bridge.mjs';
 import { AuthError, createAuth } from './auth.mjs';
 import { deepaiThreadsPath, freebuffAgentsPath } from './paths.mjs';
 import { getWindowsStartupStatus, setWindowsStartup, windowsStartupSupported } from './setup.mjs';
@@ -1079,6 +1086,19 @@ function keyOf(value) {
   return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function isLoopbackRequest(request) {
+  const remote = String((request.socket && request.socket.remoteAddress) || '');
+  return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+}
+
+function termuxBridgeToken(request) {
+  const header = String(request.headers['x-harbor-bridge-token'] || '').trim();
+  if (header) return header;
+  const auth = String(request.headers.authorization || request.headers.Authorization || '').trim();
+  const match = /^Bearer\s+(.+)$/i.exec(auth);
+  return match ? match[1].trim() : '';
+}
+
 function normalizeStatus(provider, status) {
   const raw = String(status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (!raw) return 'unknown';
@@ -1267,7 +1287,11 @@ async function buildState() {
   }
 
   for (const agent of normalizeHistoryAgents(historyEntries)) addAgent(agent);
-  const agents = mergeLiveAgents({ list: [...byId.values()], providers }, live);
+  const liveProviders = providers.slice();
+  if (!liveProviders.some((provider) => provider.id === 'freebuff')) {
+    liveProviders.push({ id: 'freebuff', name: 'Freebuff' });
+  }
+  const agents = mergeLiveAgents({ list: [...byId.values()], providers: liveProviders }, live);
   enrichAgents(agents.list, liveSnapshot && liveSnapshot.agents);
 
   return {
@@ -1951,6 +1975,48 @@ async function handleApi(request, response, url) {
     return;
   }
 
+  if (pathname === '/api/termux/poll' || pathname === '/api/termux/report' || pathname === '/api/termux/ping') {
+    if (!isLoopbackRequest(request)) {
+      sendJson(response, 403, { ok: false, error: 'The Termux bridge accepts loopback requests only.' });
+      return;
+    }
+    if (method !== 'POST') {
+      sendJson(response, 405, { ok: false, error: 'Method not allowed' }, { Allow: 'POST' });
+      return;
+    }
+    if (!verifyTermuxToken(termuxBridgeToken(request))) {
+      sendJson(response, 401, { ok: false, error: 'Invalid Termux bridge token. Copy the current token from Harbor Settings.' });
+      return;
+    }
+    try {
+      const body = await readJsonBody(request);
+      if (pathname === '/api/termux/ping') {
+        sendJson(response, 200, { ok: true, serverTime: new Date().toISOString() });
+      } else if (pathname === '/api/termux/poll') {
+        const controller = new AbortController();
+        response.once('close', () => controller.abort());
+        const result = await pollTermuxTask({
+          helper: body && typeof body === 'object' ? body.helper : null,
+          waitMs: body && typeof body === 'object' ? body.waitMs : 0,
+          signal: controller.signal,
+        });
+        if (!response.writableEnded) sendJson(response, 200, result);
+      } else {
+        const result = reportTermuxTask(body && typeof body === 'object' ? body : {});
+        invalidateConversationCache();
+        invalidateStateCache();
+        liveSnapshotCache.invalidate();
+        stateLiveSnapshotCache.invalidate();
+        sendJson(response, 200, result);
+      }
+    } catch (error) {
+      const message = cleanText(error && error.message, 300) || 'Termux bridge request failed.';
+      const status = error instanceof HttpError ? error.status : 400;
+      if (!response.writableEnded) sendJson(response, status, { ok: false, error: message });
+    }
+    return;
+  }
+
   if (!AUTH.authenticate(request).authenticated) {
     sendJson(response, 401, { ok: false, error: 'Enter your PIN to unlock Harbor.', code: 'unauthenticated' });
     return;
@@ -2027,6 +2093,20 @@ async function handleApi(request, response, url) {
         ok: false,
         error: cleanText(error && error.message, 240) || 'Could not install the Freebuff MCP bridge',
       });
+    }
+    return;
+  }
+
+  if (pathname === '/api/termux/status' && head) {
+    sendJson(response, 200, termuxBridgeStatus({ includeToken: true }));
+    return;
+  }
+
+  if (pathname === '/api/termux/token/rotate' && method === 'POST') {
+    try {
+      sendJson(response, 200, rotateTermuxToken());
+    } catch (error) {
+      sendJson(response, 500, { ok: false, error: cleanText(error && error.message, 240) || 'Could not replace the Termux bridge token.' });
     }
     return;
   }
@@ -2287,13 +2367,14 @@ async function handleApi(request, response, url) {
         throw new HttpError(400, 'Spawn details are required');
       }
       const result = await spawnAgents(body);
+      invalidateCollectors();
       invalidateConversationCache();
       invalidateStateCache();
       sendJson(response, 200, result);
     } catch (error) {
       const message = cleanText(error && error.message, 300) || 'Could not spawn the agents';
       const status = error instanceof HttpError ? error.status
-        : /required|write a goal|must be|whole number|valid|choose|free slot|slots|agent limit|limit reached|one task at a time|not ready|not found|was not found|does not exist|already running|distribution|reduce deepai|no opencode|no agents|invalid/i.test(message) ? 400 : 502;
+        : /required|write a goal|must be|whole number|valid|choose|free slot|slots|agent limit|limit reached|one task at a time|not ready|not found|was not found|does not exist|already running|already queued|distribution|reduce deepai|no opencode|no agents|invalid|not connected|offline|termux/i.test(message) ? 400 : 502;
       sendJson(response, status, { ok: false, error: message });
     }
     return;
@@ -2375,7 +2456,7 @@ async function handleApi(request, response, url) {
   }
 
   if (pathname.startsWith('/api/')) {
-    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/audio/levels', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/dependencies', '/api/dependencies/install', '/api/mcp/freebuff', '/api/mcp/freebuff/install', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
+    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/audio/levels', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/dependencies', '/api/dependencies/install', '/api/mcp/freebuff', '/api/mcp/freebuff/install', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/termux/status', '/api/termux/token/rotate', '/api/termux/poll', '/api/termux/report', '/api/termux/ping', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
       || deleteProvider) {
       const allowByPath = {
         '/api/version': 'GET, HEAD',
@@ -2412,6 +2493,11 @@ async function handleApi(request, response, url) {
         '/api/refresh': 'POST',
         '/api/update/check': 'GET, HEAD',
         '/api/update/apply': 'POST',
+        '/api/termux/status': 'GET, HEAD',
+        '/api/termux/token/rotate': 'POST',
+        '/api/termux/poll': 'POST',
+        '/api/termux/report': 'POST',
+        '/api/termux/ping': 'POST',
       };
       const allow = deleteProvider ? 'DELETE' : allowByPath[pathname] || 'GET, HEAD';
       sendJson(response, 405, { ok: false, error: 'Method not allowed' }, { Allow: allow });

@@ -1,0 +1,965 @@
+#!/usr/bin/env node
+// Harbor Termux bridge helper.
+//
+// Runs in Termux on an Android phone. It long-polls the Harbor app on
+// 127.0.0.1:5573 for Freebuff tasks, starts the Freebuff CLI in a tmux session,
+// types the task into the Freebuff TUI, watches Freebuff's chat files for the
+// result, and reports status back to Harbor.
+//
+// No npm dependencies. Needs: node, tmux, and a working Freebuff CLI for Termux.
+//
+// Commands:
+//   setup [--url URL] [--token TOKEN] [--root DIR]
+//   run [--once]
+//   doctor [--json]
+//   help
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+
+const HELPER_VERSION = '1.0.0';
+const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
+const DEFAULT_URL = 'http://127.0.0.1:5573';
+const MAX_POLL_WAIT_MS = 25000;
+const MAX_OUTPUT_CHARS = 8000;
+const MAX_PANE_CHARS = 2000;
+const READY_TIMEOUT_MS = 120000;
+const DEFAULT_TASK_TIMEOUT_MS = 30 * 60 * 1000;
+const CONVERSATION_GRACE_MS = 25000;
+const HEARTBEAT_MS = 10000;
+
+const READY_PROMPT = /(?:Enter a coding task or \/ for commands|Start coding for)\b/i;
+const CONNECTING = /\bConnecting\b/i;
+const NEEDS_LOGIN = /Not authenticated|Press ENTER to login/i;
+const ALREADY_RUNNING = /Freebuff is already running/i;
+const SESSION_OVER = /(?:Freebuff session over|holding queued messages until rejoin)/i;
+const RATE_LIMIT = /(?:^|\n)\s*(?:error:\s*)?session limit reached\b/i;
+const RATE_LIMIT_SOFT = /rate[- ]limited|free mode is briefly at capacity|too many freebuff sessions on this network|(?:freebuff|free mode|free tier).{0,100}\b(?:rate[- ]limited|quota exhausted|limit reached)\b/i;
+const ACTIVE_STATES = new Set(['running', 'active', 'busy', 'working', 'thinking']);
+const FAILED_STATES = new Set(['error', 'failed']);
+const WAITING_STATES = new Set(['waiting_for_user', 'waiting', 'waiting_for_input', 'input_required']);
+const CANCELLED_STATES = new Set(['cancelled', 'canceled']);
+const DONE_STATES = new Set(['idle', 'completed', 'done', 'closed']);
+const SAFE_ID = /^[A-Za-z0-9._:-]{1,200}$/;
+
+let activeSession = null;
+let tmuxBinary = null;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function log(...parts) {
+  console.log(`[harbor-termux] ${parts.join(' ')}`);
+}
+
+function debug(...parts) {
+  if (process.env.HARBOR_TERMUX_DEBUG) console.error(`[harbor-termux:debug] ${parts.join(' ')}`);
+}
+
+function cleanText(value, max = 300) {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function stripAnsi(value) {
+  return String(value == null ? '' : value)
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[@-_]/g, '');
+}
+
+function tailText(value, max) {
+  const text = stripAnsi(value).trim();
+  return text.length > max ? text.slice(-max) : text;
+}
+
+function expandHome(value) {
+  const text = String(value == null ? '' : value).trim();
+  if (!text) return text;
+  if (text === '~') return os.homedir();
+  if (text.startsWith('~/') || text.startsWith('~\\')) return path.join(os.homedir(), text.slice(2));
+  return text;
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+function versionFrom(text) {
+  const match = String(text || '').match(/\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/);
+  return match ? match[0] : '';
+}
+
+function manicodeDir(config) {
+  return expandHome((config && config.manicodeDir) || process.env.FREEBUFF_CONFIG_DIR || path.join(os.homedir(), '.config', 'manicode'));
+}
+
+function defaultConfig() {
+  return {
+    url: DEFAULT_URL,
+    token: '',
+    root: path.join(os.homedir(), 'HarborChats'),
+    freebuff: 'freebuff',
+    tmux: 'tmux',
+    pollWaitMs: MAX_POLL_WAIT_MS,
+    timeoutMs: DEFAULT_TASK_TIMEOUT_MS,
+  };
+}
+
+function loadConfig() {
+  let raw = {};
+  try {
+    raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+  } catch {
+    raw = {};
+  }
+  const config = { ...defaultConfig(), ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) };
+  config.url = String(config.url || DEFAULT_URL).replace(/\/+$/, '');
+  config.token = String(config.token || '').trim();
+  return config;
+}
+
+function saveConfig(config) {
+  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true, mode: 0o700 });
+  const tmp = `${CONFIG_PATH}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  try { fs.chmodSync(tmp, 0o600); } catch { /* best effort */ }
+  fs.renameSync(tmp, CONFIG_PATH);
+  try { fs.chmodSync(CONFIG_PATH, 0o600); } catch { /* best effort */ }
+}
+
+function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--json' || arg === '--once' || arg === '--dry-run') {
+      out[arg.slice(2)] = true;
+      continue;
+    }
+    if (arg === '--help' || arg === '-h') {
+      out.help = true;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      if (eq > 2) {
+        out[arg.slice(2, eq)] = arg.slice(eq + 1);
+        continue;
+      }
+      const key = arg.slice(2);
+      if (i + 1 >= argv.length) throw new Error(`Missing value for --${key}.`);
+      out[key] = argv[++i];
+      continue;
+    }
+    out._.push(arg);
+  }
+  return out;
+}
+
+function ask(question) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(String(answer || '').trim());
+    });
+  });
+}
+
+function findOnPath(name) {
+  const text = String(name || '');
+  if (!text) return null;
+  if (text.includes('/') || text.includes('\\')) {
+    const full = path.resolve(expandHome(text));
+    try {
+      fs.accessSync(full, fs.constants.X_OK);
+      return full;
+    } catch {
+      return null;
+    }
+  }
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    const full = path.join(dir, text);
+    try {
+      const stat = fs.statSync(full);
+      if (stat.isFile()) return full;
+    } catch { /* keep looking */ }
+  }
+  return null;
+}
+
+function resolveExecutable(value, fallback) {
+  const spec = String(value || fallback || '').trim();
+  return findOnPath(spec) || findOnPath(fallback) || null;
+}
+
+function runProcess(file, args, options = {}) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawnSync(file, args, {
+      encoding: 'utf8',
+      timeout: options.timeoutMs || 15000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+      input: options.input,
+      cwd: options.cwd,
+    });
+    const timedOut = Boolean(child.error && child.error.code === 'ETIMEDOUT');
+    resolve({
+      code: child.status,
+      stdout: String(child.stdout || ''),
+      stderr: String(child.stderr || (child.error && !timedOut ? child.error.message : '') || ''),
+      timedOut,
+      elapsedMs: Date.now() - started,
+    });
+  });
+}
+
+async function harborRequest(config, pathname, body, timeoutMs = 15000) {
+  const response = await fetch(`${config.url}${pathname}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-harbor-bridge-token': config.token,
+    },
+    body: JSON.stringify(body || {}),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  let json = null;
+  try { json = await response.json(); } catch { json = null; }
+  return { status: response.status, ok: response.ok, body: json };
+}
+
+function toolPaths(config) {
+  return {
+    tmux: resolveExecutable(config.tmux, 'tmux'),
+    freebuff: resolveExecutable(config.freebuff, 'freebuff'),
+  };
+}
+
+let versionCache = { at: 0, freebuffVersion: '', tmuxVersion: '' };
+
+async function toolVersions(configInfo, force = false) {
+  if (!force && versionCache.at && Date.now() - versionCache.at < 10 * 60 * 1000) return versionCache;
+  const { tmux, freebuff } = toolPaths(configInfo);
+  let tmuxVersion = versionCache.tmuxVersion;
+  let freebuffVersion = versionCache.freebuffVersion;
+  if (tmux) {
+    const result = await runProcess(tmux, ['-V'], { timeoutMs: 8000 });
+    tmuxVersion = cleanText(result.stdout || result.stderr, 40);
+  }
+  if (freebuff) {
+    const result = await runProcess(freebuff, ['--version'], { timeoutMs: 20000 });
+    const parsed = versionFrom(result.stdout || result.stderr);
+    if (parsed) freebuffVersion = parsed;
+  }
+  versionCache = { at: Date.now(), freebuffVersion, tmuxVersion };
+  return versionCache;
+}
+
+async function helperInfo(config, force = false) {
+  const { freebuff } = toolPaths(config);
+  const versions = await toolVersions(config, force);
+  return {
+    version: HELPER_VERSION,
+    freebuffVersion: versions.freebuffVersion || null,
+    freebuffPath: freebuff || null,
+    root: expandHome(config.root),
+    tmux: versions.tmuxVersion || null,
+    platform: process.platform,
+  };
+}
+
+function tmux(args, timeoutMs = 15000) {
+  if (!tmuxBinary) {
+    const found = resolveExecutable(loadConfig().tmux, 'tmux');
+    if (!found) throw new Error('tmux was not found. Install it in Termux: pkg install tmux');
+    tmuxBinary = found;
+  }
+  return runProcess(tmuxBinary, args, { timeoutMs });
+}
+
+async function capturePane(session) {
+  const result = await tmux(['capture-pane', '-p', '-J', '-t', session], 10000);
+  if (result.code !== 0) return null;
+  return stripAnsi(result.stdout);
+}
+
+async function paneId(session) {
+  const result = await tmux(['list-panes', '-t', session, '-F', '#{pane_pid}'], 8000);
+  if (result.code !== 0) return null;
+  const pid = Number.parseInt(String(result.stdout || '').trim().split(/\s+/)[0], 10);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+function normalizePrompt(text) {
+  return String(text == null ? '' : text)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u001B]/g, '')
+    .replace(/\[201~/g, ' ');
+}
+
+function slugify(value) {
+  const slug = String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+  return slug || 'task';
+}
+
+function chatRootsFor(folder, config) {
+  const base = path.join(manicodeDir(config), 'projects');
+  const key = `${path.basename(folder)}--${createHash('sha256').update(path.resolve(folder)).digest('hex').slice(0, 12)}`;
+  return [path.join(base, key, 'chats'), path.join(base, path.basename(folder), 'chats')];
+}
+
+function statSafe(file) {
+  try { return fs.statSync(file); } catch { return null; }
+}
+
+function chatDirFor(roots, conversationId) {
+  if (!conversationId || !SAFE_ID.test(conversationId)) return null;
+  for (const chats of roots) {
+    const dir = path.join(chats, conversationId);
+    if (statSafe(path.join(dir, 'chat-meta.json')) || statSafe(path.join(dir, 'run-state.json')) || statSafe(path.join(dir, 'log.jsonl'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+function findNewChatId(roots, existingIds, sinceMs) {
+  const candidates = [];
+  for (const chats of roots) {
+    let entries;
+    try { entries = fs.readdirSync(chats, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !SAFE_ID.test(entry.name) || existingIds.has(entry.name)) continue;
+      const dir = path.join(chats, entry.name);
+      const times = ['chat-meta.json', 'run-state.json', 'log.jsonl']
+        .map((name) => statSafe(path.join(dir, name)))
+        .filter(Boolean)
+        .map((stat) => stat.mtimeMs);
+      if (!times.length) continue;
+      const mtimeMs = Math.max(...times);
+      if (mtimeMs < sinceMs - 3000) continue;
+      candidates.push({ id: entry.name, mtimeMs });
+    }
+  }
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return candidates[0] ? candidates[0].id : null;
+}
+
+function readJsonFile(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function readLogText(chatDir, fromByte) {
+  const file = path.join(chatDir, 'log.jsonl');
+  let buffer;
+  try { buffer = fs.readFileSync(file); } catch { return ''; }
+  let start = Math.max(0, buffer.length - 64 * 1024);
+  if (Number.isFinite(fromByte) && fromByte >= 0 && buffer.length > fromByte) {
+    start = Math.max(start, Math.min(fromByte, buffer.length));
+  }
+  return buffer.subarray(start).toString('utf8');
+}
+
+function asRecord(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+}
+
+function turnStateString(state) {
+  const sessionState = asRecord(state.sessionState);
+  const mainAgentState = asRecord(state.mainAgentState) || asRecord(sessionState && sessionState.mainAgentState);
+  const candidates = [
+    mainAgentState && mainAgentState.turnState,
+    mainAgentState && mainAgentState.status,
+    mainAgentState && mainAgentState.state,
+    sessionState && sessionState.turnState,
+    sessionState && sessionState.status,
+    state.turnState,
+    state.status,
+    sessionState && sessionState.mainAgentState,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate) return candidate;
+  }
+  return '';
+}
+
+function assistantText(message) {
+  const parts = Array.isArray(message.parts) ? message.parts : Array.isArray(message.content) ? message.content : undefined;
+  const text = typeof message.text === 'string' ? message.text
+    : typeof message.content === 'string' ? message.content
+      : parts ? parts.map((part) => (part && typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('') : '';
+  return typeof text === 'string' && text ? text : '';
+}
+
+function assistantMessageFromState(state) {
+  const output = asRecord(state.output);
+  if (!output || output.type !== 'lastMessage' || !Array.isArray(output.value)) return '';
+  for (const value of [...output.value].reverse()) {
+    const message = asRecord(value);
+    if (message && message.role === 'assistant') {
+      const text = assistantText(message);
+      if (text) return text;
+    }
+  }
+  return '';
+}
+
+function latestAssistantFromLog(text) {
+  let latest = '';
+  for (const line of String(text || '').split(/\r?\n/)) {
+    let record;
+    try { record = JSON.parse(line); } catch { continue; }
+    const message = asRecord(record);
+    if (message && message.role === 'assistant') {
+      const reply = assistantText(message);
+      if (reply) latest = reply;
+    }
+  }
+  return latest;
+}
+
+function assistantLastMessageSentAt(state) {
+  const output = asRecord(state.output);
+  if (!output || output.type !== 'lastMessage' || !Array.isArray(output.value)) return undefined;
+  const timestamps = output.value.flatMap((value) => {
+    const message = asRecord(value);
+    if (!message || message.role !== 'assistant') return [];
+    const sentAt = message.sentAt;
+    const parsed = typeof sentAt === 'string' ? Date.parse(sentAt) : Number.NaN;
+    const numeric = typeof sentAt === 'number' ? sentAt
+      : typeof sentAt === 'string' && /^\d+(?:\.\d+)?$/.test(sentAt) ? Number(sentAt) : Number.NaN;
+    const timestamp = Number.isFinite(parsed) ? parsed
+      : Number.isFinite(numeric) ? (numeric < 1_000_000_000_000 ? numeric * 1000 : numeric) : Number.NaN;
+    return Number.isFinite(timestamp) ? [timestamp] : [];
+  });
+  return timestamps.length ? Math.max(...timestamps) : undefined;
+}
+
+function detectRateLimit(text) {
+  const raw = stripAnsi(text);
+  if (RATE_LIMIT.test(raw) || RATE_LIMIT_SOFT.test(raw.slice(-4096))) {
+    return 'Freebuff is rate-limited or at capacity. Wait for the quota window to reset, or choose another model, then try again.';
+  }
+  return '';
+}
+
+function cleanupStaleLeases(config) {
+  const dir = manicodeDir(config);
+  let entries;
+  try { entries = fs.readdirSync(dir); } catch { return; }
+  for (const name of entries) {
+    const match = /^freebuff-live-(\d+)\.json$/.exec(name);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    let alive = false;
+    try {
+      process.kill(pid, 0);
+      alive = true;
+    } catch (error) {
+      alive = Boolean(error && error.code === 'EPERM');
+    }
+    if (!alive) {
+      try { fs.rmSync(path.join(dir, name), { force: true }); } catch { /* best effort */ }
+    }
+  }
+}
+
+async function stopSession(session) {
+  if (!session) return;
+  try { await tmux(['send-keys', '-t', session, 'C-c'], 5000); } catch { /* session may be gone */ }
+  await sleep(250);
+  try { await tmux(['kill-session', '-t', session], 5000); } catch { /* session may be gone */ }
+}
+
+async function runTask(config, task) {
+  const taskId = String(task.id || '');
+  const title = cleanText(task.title, 80) || 'Freebuff task';
+  const prompt = normalizePrompt(task.prompt);
+  const session = `harbor-${taskId.replace(/[^A-Za-z0-9_-]/g, '').slice(-12) || Date.now().toString(36)}`;
+  const root = path.resolve(expandHome(config.root));
+  const folder = path.join(root, `${slugify(title)}-${taskId.slice(-6)}`);
+  const { tmux: tmuxPath, freebuff: freebuffPath } = toolPaths(config);
+
+  let lastPane = '';
+  let lastReportAt = 0;
+  let reportedConversationId = null;
+  let panePid = null;
+
+  async function report(status, extra = {}) {
+    const payload = {
+      taskId,
+      status,
+      cwd: folder,
+      pid: panePid || undefined,
+      conversationId: extra.conversationId || reportedConversationId || undefined,
+      error: extra.error || undefined,
+      output: extra.output || undefined,
+      pane: extra.pane !== undefined ? extra.pane : lastPane,
+      helper: await helperInfo(config),
+    };
+    lastReportAt = Date.now();
+    try {
+      const result = await harborRequest(config, '/api/termux/report', payload, 15000);
+      if (!result.ok) {
+        console.error(`[harbor-termux] report failed: HTTP ${result.status} ${cleanText(result.body && result.body.error, 160)}`);
+      }
+    } catch (error) {
+      console.error(`[harbor-termux] report failed: ${cleanText(error && error.message, 160)}`);
+    }
+  }
+
+  log(`Task ${taskId}: ${title}`);
+  debug('runTask start', taskId, folder);
+  try {
+    if (!tmuxPath) throw new Error('tmux was not found. Install it in Termux: pkg install tmux');
+    if (!freebuffPath) throw new Error('Freebuff CLI was not found. Install it for Termux first (see termux/README.md), then check: freebuff --version');
+    tmuxBinary = tmuxPath;
+    fs.mkdirSync(folder, { recursive: true });
+    await report('starting', { pane: '' });
+
+    try { await tmux(['kill-session', '-t', session], 5000); } catch { /* no old session */ }
+    const command = `exec ${shellQuote(freebuffPath)} --cwd ${shellQuote(folder)}`;
+    const started = await tmux(['new-session', '-d', '-s', session, '-x', '160', '-y', '48', '-c', folder, command], 20000);
+    if (started.code !== 0) {
+      throw new Error(`Could not start Freebuff in tmux: ${cleanText(started.stderr || started.stdout, 200)}`);
+    }
+    activeSession = session;
+    await sleep(400);
+    panePid = await paneId(session);
+    if (panePid) await report('starting', { pane: '' });
+
+    // Wait for the Freebuff composer.
+    const readyDeadline = Date.now() + READY_TIMEOUT_MS;
+    let ready = false;
+    let notSignedIn = false;
+    let lastTakeoverAt = 0;
+    while (Date.now() < readyDeadline) {
+      const pane = await capturePane(session);
+      if (pane === null) break;
+      lastPane = tailText(pane, MAX_PANE_CHARS);
+      if (NEEDS_LOGIN.test(pane)) {
+        notSignedIn = true;
+        break;
+      }
+      if (ALREADY_RUNNING.test(pane) && !READY_PROMPT.test(pane) && Date.now() - lastTakeoverAt > 2000) {
+        lastTakeoverAt = Date.now();
+        try { await tmux(['send-keys', '-t', session, 'Enter'], 5000); } catch { /* retry next loop */ }
+      }
+      if (READY_PROMPT.test(pane) && !CONNECTING.test(pane)) {
+        ready = true;
+        break;
+      }
+      if (Date.now() - lastReportAt > HEARTBEAT_MS) await report('starting');
+      await sleep(500);
+    }
+    if (!ready) {
+      const pane = await capturePane(session);
+      lastPane = pane === null ? lastPane : tailText(pane, MAX_PANE_CHARS);
+      const error = notSignedIn
+        ? 'Freebuff is not signed in. Run "freebuff login" in Termux, then try again.'
+        : `Freebuff did not become ready in Termux${lastPane ? `: ${cleanText(lastPane.slice(-260), 220)}` : '.'}`;
+      await stopSession(session);
+      activeSession = null;
+      cleanupStaleLeases(config);
+      await report('failed', { error, pane: lastPane });
+      log(`Task ${taskId} failed: ${error}`);
+      return;
+    }
+
+    const roots = chatRootsFor(folder, config);
+    const existingIds = new Set();
+    for (const chats of roots) {
+      try {
+        for (const entry of fs.readdirSync(chats, { withFileTypes: true })) {
+          if (entry.isDirectory()) existingIds.add(entry.name);
+        }
+      } catch { /* no chats yet */ }
+    }
+
+    await report('running', { pane: lastPane });
+    const submitTime = Date.now();
+    const promptNeedle = normalizePrompt(prompt).split(/\r?\n/).find((line) => line.trim().length >= 12);
+    const sent = await tmux(['send-keys', '-t', session, '-l', `\x1b[200~${prompt}\x1b[201~`], 15000);
+    if (sent.code !== 0) throw new Error(`Could not type the task into Freebuff: ${cleanText(sent.stderr, 160)}`);
+    await sleep(600);
+    const enter = await tmux(['send-keys', '-t', session, 'Enter'], 8000);
+    if (enter.code !== 0) throw new Error(`Could not submit the task in Freebuff: ${cleanText(enter.stderr, 160)}`);
+
+    const timeoutMs = Number(config.timeoutMs) > 0 ? Number(config.timeoutMs) : DEFAULT_TASK_TIMEOUT_MS;
+    const deadline = submitTime + timeoutMs;
+    const baseline = {
+      capturedAtMs: submitTime,
+      runStateMtimeMs: 0,
+      logBytes: 0,
+      logMtimeMs: 0,
+      assistantSentAtMs: undefined,
+    };
+    let conversationId = null;
+    let baselineTaken = false;
+    let sawActive = false;
+    let outcome = null;
+
+    while (Date.now() < deadline) {
+      const pane = await capturePane(session);
+      if (pane === null) {
+        outcome = { status: 'failed', error: 'The Freebuff CLI exited before the task finished.' };
+        break;
+      }
+      lastPane = tailText(pane, MAX_PANE_CHARS);
+      const paneRateLimit = detectRateLimit(pane);
+      if (paneRateLimit) {
+        outcome = { status: 'failed', error: paneRateLimit };
+        break;
+      }
+      if (NEEDS_LOGIN.test(pane)) {
+        outcome = { status: 'failed', error: 'Freebuff is not signed in. Run "freebuff login" in Termux, then try again.' };
+        break;
+      }
+      if (!conversationId) {
+        conversationId = findNewChatId(roots, existingIds, submitTime);
+        if (conversationId && !baselineTaken) {
+          const chatDir = chatDirFor(roots, conversationId);
+          if (chatDir) {
+            const state = readJsonFile(path.join(chatDir, 'run-state.json'));
+            const runStat = statSafe(path.join(chatDir, 'run-state.json'));
+            const logStat = statSafe(path.join(chatDir, 'log.jsonl'));
+            baseline.runStateMtimeMs = runStat ? runStat.mtimeMs : 0;
+            baseline.logBytes = logStat ? logStat.size : 0;
+            baseline.logMtimeMs = logStat ? logStat.mtimeMs : 0;
+            const sentAt = assistantLastMessageSentAt(state);
+            baseline.assistantSentAtMs = sentAt;
+            baselineTaken = true;
+            reportedConversationId = conversationId;
+            await report('running', { conversationId, pane: lastPane });
+          }
+        }
+      }
+      if (conversationId) {
+        const chatDir = chatDirFor(roots, conversationId);
+        if (chatDir) {
+          const state = readJsonFile(path.join(chatDir, 'run-state.json'));
+          const logText = readLogText(chatDir, baselineTaken ? baseline.logBytes : 0);
+          const logRateLimit = detectRateLimit(logText);
+          if (logRateLimit) {
+            outcome = { status: 'failed', error: logRateLimit };
+            break;
+          }
+          if (SESSION_OVER.test(logText) || SESSION_OVER.test(pane)) {
+            outcome = { status: 'failed', error: 'Freebuff ended the session and is holding queued messages until rejoin. Restart Freebuff in Termux, then try again.' };
+            break;
+          }
+          const turnState = turnStateString(state).toLowerCase();
+          const runStat = statSafe(path.join(chatDir, 'run-state.json'));
+          const logStat = statSafe(path.join(chatDir, 'log.jsonl'));
+          const progressed = Boolean(logStat && baselineTaken && (logStat.size > baseline.logBytes || logStat.mtimeMs > baseline.logMtimeMs))
+            || Boolean(runStat && baselineTaken && runStat.mtimeMs > baseline.runStateMtimeMs)
+            || Boolean(logStat && logStat.mtimeMs >= submitTime);
+          const currentSentAt = assistantLastMessageSentAt(state);
+          const freshAssistant = currentSentAt !== undefined && (baseline.assistantSentAtMs !== undefined
+            ? currentSentAt > baseline.assistantSentAtMs
+            : currentSentAt >= baseline.capturedAtMs);
+          if (freshAssistant || (/Main prompt finished/i.test(logText) && progressed)) {
+            const message = freshAssistant
+              ? assistantMessageFromState(state)
+              : latestAssistantFromLog(readLogText(chatDir, 0)) || assistantMessageFromState(state);
+            outcome = { status: 'done', output: message || '', conversationId };
+            break;
+          }
+          if (turnState && ACTIVE_STATES.has(turnState)) sawActive = true;
+          if (turnState && FAILED_STATES.has(turnState) && (progressed || sawActive)) {
+            outcome = { status: 'failed', error: 'The Freebuff CLI reported a failure outcome.' };
+            break;
+          }
+          if (turnState && CANCELLED_STATES.has(turnState) && (progressed || sawActive)) {
+            outcome = { status: 'failed', error: 'The Freebuff task was cancelled.' };
+            break;
+          }
+          if (turnState && WAITING_STATES.has(turnState) && (progressed || sawActive)) {
+            outcome = { status: 'done', output: assistantMessageFromState(state), conversationId };
+            break;
+          }
+          if (turnState && DONE_STATES.has(turnState) && (progressed || sawActive)) {
+            outcome = { status: 'done', output: assistantMessageFromState(state), conversationId };
+            break;
+          }
+        }
+      } else if (Date.now() - submitTime > CONVERSATION_GRACE_MS) {
+        // Fallback when Freebuff keeps the turn only in the TUI: the composer is
+        // back and the task text is no longer in the input line.
+        const needleGone = !promptNeedle || !pane.includes(promptNeedle);
+        if (READY_PROMPT.test(pane) && !CONNECTING.test(pane) && needleGone) {
+          outcome = { status: 'done', output: pane };
+          break;
+        }
+      }
+      if (Date.now() - lastReportAt > HEARTBEAT_MS) {
+        await report('running', { conversationId: conversationId || undefined });
+      }
+      await sleep(1500);
+    }
+
+    if (!outcome) {
+      outcome = { status: 'failed', error: 'The Freebuff task timed out. Check the Termux pane for its state, then try again.' };
+    }
+    await stopSession(session);
+    activeSession = null;
+    cleanupStaleLeases(config);
+    await report(outcome.status, {
+      conversationId: outcome.conversationId || reportedConversationId || undefined,
+      error: outcome.error,
+      output: outcome.output ? stripAnsi(outcome.output).slice(-MAX_OUTPUT_CHARS) : undefined,
+      pane: lastPane,
+    });
+    if (outcome.status === 'done') {
+      log(`Task ${taskId} done${outcome.conversationId ? ` (chat ${outcome.conversationId})` : ''}.`);
+    } else {
+      log(`Task ${taskId} failed: ${outcome.error || 'unknown error'}`);
+    }
+  } catch (error) {
+    activeSession = null;
+    try { await stopSession(session); } catch { /* best effort */ }
+    cleanupStaleLeases(config);
+    const message = cleanText(error && error.message ? error.message : error, 380) || 'The Termux helper failed to run the task.';
+    await report('failed', { error: message });
+    log(`Task ${taskId} failed: ${message}`);
+  }
+}
+
+async function cmdSetup(args) {
+  const current = loadConfig();
+  const next = { ...current };
+  if (args.url) next.url = String(args.url).replace(/\/+$/, '');
+  if (args.root) next.root = expandHome(args.root);
+  if (args.freebuff) next.freebuff = args.freebuff;
+  if (args.tmux) next.tmux = args.tmux;
+  if (args.token) next.token = String(args.token).trim();
+  if (!next.token) {
+    next.token = await ask('Paste the Termux bridge token from Harbor Settings: ');
+  }
+  if (!next.token) throw new Error('A bridge token is required. Copy it from Harbor Settings → Termux bridge.');
+  saveConfig(next);
+  console.log(`Saved ${CONFIG_PATH}`);
+  console.log(`  Harbor URL: ${next.url}`);
+  console.log(`  Task root:  ${path.resolve(expandHome(next.root))}`);
+  console.log(`  Token:      ${next.token.slice(0, 6)}…${next.token.slice(-4)}`);
+  const healthy = await cmdDoctor({ ...args, json: false }, next, { quietOk: true });
+  return healthy ? 0 : 0; // setup still succeeds when the Harbor app is not open yet
+}
+
+async function cmdDoctor(args, configOverride, options = {}) {
+  const config = configOverride || loadConfig();
+  const checks = [];
+  const add = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail: String(detail || '') });
+
+  const major = Number.parseInt(String(process.versions.node || '0').split('.')[0], 10) || 0;
+  add('node', major >= 20, `v${process.versions.node}${major >= 20 ? '' : ' (Node 20 or newer is needed)'}`);
+  add('token', Boolean(config.token), config.token ? 'configured' : 'missing. Run setup with the token from Harbor Settings.');
+  add('config', fs.existsSync(CONFIG_PATH), CONFIG_PATH);
+
+  const { tmux: tmuxPath, freebuff: freebuffPath } = toolPaths(config);
+  let tmuxVersion = '';
+  if (tmuxPath) {
+    const result = await runProcess(tmuxPath, ['-V'], { timeoutMs: 8000 });
+    tmuxVersion = cleanText(result.stdout || result.stderr, 40);
+    add('tmux', result.code === 0, tmuxVersion || 'did not answer');
+  } else {
+    add('tmux', false, 'not found. Run in Termux: pkg install tmux');
+  }
+
+  let freebuffVersion = '';
+  if (freebuffPath) {
+    const result = await runProcess(freebuffPath, ['--version'], { timeoutMs: 20000 });
+    freebuffVersion = versionFrom(result.stdout || result.stderr);
+    add('freebuff', result.code === 0, freebuffVersion || cleanText(result.stderr || result.stdout, 120) || 'did not answer');
+  } else {
+    add('freebuff', false, 'not found. Install the Freebuff CLI for Termux (see termux/README.md) and check: freebuff --version');
+  }
+
+  let harborDetail = 'not checked without a token';
+  let harborOk = false;
+  if (config.token) {
+    try {
+      const info = {
+        version: HELPER_VERSION,
+        freebuffVersion: freebuffVersion || null,
+        freebuffPath: freebuffPath || null,
+        root: expandHome(config.root),
+        tmux: tmuxVersion || null,
+        platform: process.platform,
+      };
+      const result = await harborRequest(config, '/api/termux/ping', { helper: info }, 10000);
+      if (result.status === 401) {
+        harborDetail = 'Harbor rejected the token. Copy the current token from Harbor Settings → Termux bridge and run setup again.';
+      } else if (result.ok) {
+        harborOk = true;
+        harborDetail = `${config.url} reachable`;
+      } else {
+        harborDetail = `HTTP ${result.status}: ${cleanText(result.body && result.body.error, 160)}`;
+      }
+    } catch (error) {
+      harborDetail = `cannot reach ${config.url}. Open the Harbor app first. (${cleanText(error && error.message, 120)})`;
+    }
+  }
+  add('harbor', harborOk, harborDetail);
+
+  const ok = checks.every((check) => check.ok);
+  if (args.json) {
+    console.log(JSON.stringify({ ok, helperVersion: HELPER_VERSION, config: CONFIG_PATH, checks }, null, 2));
+  } else {
+    console.log(`Harbor Termux bridge ${HELPER_VERSION} doctor`);
+    for (const check of checks) {
+      console.log(`  ${check.ok ? '[ok]  ' : '[fail]'} ${check.name}: ${check.detail}`);
+    }
+    if (ok) console.log('Ready. Start the helper with: node ~/harbor-termux-bridge.mjs run');
+    else if (!options.quietOk) console.log('Fix the failed checks, then run doctor again.');
+  }
+  return ok;
+}
+
+async function cmdRun(args) {
+  const config = loadConfig();
+  if (!config.token) {
+    throw new Error(`No bridge token in ${CONFIG_PATH}. Run: node harbor-termux-bridge.mjs setup --token <TOKEN>`);
+  }
+  const doctorOk = await cmdDoctor({ json: false }, config, { quietOk: true });
+  if (!doctorOk) {
+    console.error('[harbor-termux] Some checks failed. Fix them before running the bridge. "doctor" shows details.');
+  }
+  const { freebuff } = toolPaths(config);
+  if (!freebuff) throw new Error('Freebuff CLI was not found. Install it for Termux first (see termux/README.md).');
+  const tmuxPath = resolveExecutable(config.tmux, 'tmux');
+  if (!tmuxPath) throw new Error('tmux was not found. Run in Termux: pkg install tmux');
+  tmuxBinary = tmuxPath;
+  versionCache = { at: 0, freebuffVersion: '', tmuxVersion: '' };
+  await helperInfo(config, true);
+  log(`Bridge ${HELPER_VERSION} running. Harbor: ${config.url}. Root: ${path.resolve(expandHome(config.root))}`);
+  log('Waiting for Freebuff tasks from Harbor. Keep Termux open (run termux-wake-lock).');
+  console.log('Press Ctrl+C to stop.');
+
+  let authFailures = 0;
+  let lastNetworkLogAt = 0;
+  let stopping = false;
+  const onSignal = () => {
+    stopping = true;
+    if (activeSession && tmuxBinary) {
+      try { spawnSync(tmuxBinary, ['kill-session', '-t', activeSession], { encoding: 'utf8', timeout: 4000, windowsHide: true }); } catch { /* exit anyway */ }
+    }
+    process.exit(130);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  while (!stopping) {
+    const waitMs = Math.min(MAX_POLL_WAIT_MS, Math.max(1000, Number(config.pollWaitMs) || MAX_POLL_WAIT_MS));
+    let response;
+    try {
+      debug('poll start', waitMs);
+      response = await harborRequest(config, '/api/termux/poll', {
+        helper: await helperInfo(config),
+        waitMs,
+      }, waitMs + 20000);
+      debug('poll done', response.status, response.body && response.body.task ? response.body.task.id : 'no task');
+    } catch (error) {
+      debug('poll error', error && error.message);
+      if (Date.now() - lastNetworkLogAt > 30000) {
+        lastNetworkLogAt = Date.now();
+        log(`Harbor is not reachable at ${config.url} (${cleanText(error && error.message, 100)}). Retrying. Open the Harbor app and keep it running.`);
+      }
+      await sleep(3000);
+      continue;
+    }
+    if (response.status === 401) {
+      authFailures += 1;
+      console.error('[harbor-termux] Harbor rejected the bridge token. Copy the current token from Harbor Settings → Termux bridge, then run setup again.');
+      if (authFailures >= 3) {
+        process.exitCode = 1;
+        return;
+      }
+      await sleep(5000);
+      continue;
+    }
+    authFailures = 0;
+    if (!response.ok) {
+      if (Date.now() - lastNetworkLogAt > 30000) {
+        lastNetworkLogAt = Date.now();
+        log(`Harbor answered HTTP ${response.status}${response.body && response.body.error ? `: ${cleanText(response.body.error, 160)}` : ''}. Retrying.`);
+      }
+      await sleep(3000);
+      continue;
+    }
+    const task = response.body && response.body.task;
+    if (task && task.id) {
+      debug('runTask call', task.id);
+      await runTask(config, task);
+      debug('runTask returned', task.id);
+      if (args.once) return;
+    }
+  }
+}
+
+function helpText() {
+  return `Harbor Termux bridge helper ${HELPER_VERSION}
+
+Runs Freebuff CLI tasks from Harbor on an Android phone.
+
+Commands:
+  setup [--token TOKEN] [--url URL] [--root DIR]
+        Save the Harbor URL and bridge token, then check the setup.
+        Get the token from Harbor Settings → Termux bridge.
+  run [--once]
+        Poll Harbor for Freebuff tasks and run them in tmux.
+        Run termux-wake-lock first so Android keeps Termux alive.
+  doctor [--json]
+        Check node, tmux, freebuff, the config, and the Harbor connection.
+  help
+
+Config file: ${CONFIG_PATH}
+Environment:
+  HARBOR_TERMUX_CONFIG   override the config file path
+  FREEBUFF_CONFIG_DIR    Freebuff config folder (default ~/.config/manicode)
+
+Task folders: <root>/<task-title>-<id> (default root ~/HarborChats).
+One Freebuff task runs at a time. Close the Freebuff task in Termux only when
+the helper reports it finished.`;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const command = String(args._[0] || '').toLowerCase();
+  if (!command || command === 'help' || args.help) {
+    console.log(helpText());
+    return;
+  }
+  if (command === 'setup') {
+    process.exitCode = await cmdSetup(args);
+    return;
+  }
+  if (command === 'doctor' || command === 'status') {
+    const ok = await cmdDoctor(args);
+    if (!ok) process.exitCode = 1;
+    return;
+  }
+  if (command === 'run') {
+    await cmdRun(args);
+    return;
+  }
+  throw new Error(`Unknown command "${command}". Run with --help.`);
+}
+
+main().catch((error) => {
+  console.error(`[harbor-termux] ${error && error.message ? error.message : error}`);
+  process.exitCode = 1;
+});

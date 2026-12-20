@@ -217,6 +217,10 @@ export function freebuffAgentsPath() {
   return envPath('HARBOR_FREEBUFF_AGENTS', skillStateFile('freebuff-agents.json'));
 }
 
+export function termuxBridgePath() {
+  return envPath('HARBOR_TERMUX_BRIDGE', path.join(harborDataDir(), 'termux-bridge.json'));
+}
+
 export function deepaiHelperPath() {
   return envPath('HARBOR_DEEPAI_HELPER', skillFile('scripts', 'deepai-swarm.mjs'));
 }

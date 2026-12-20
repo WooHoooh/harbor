@@ -46,8 +46,10 @@ if this readme seems confusing, please go to https://prsevend.github.io/harbor/d
   unavailable, and live agent detection uses state files alone.
 - Android (ARM64 phones): an optional app in `android/` runs the server on the
   phone at `127.0.0.1:5573` with no PC. It uses a bundled Node 26 engine. It
-  needs no Windows, root or Termux. Windows-only features stay off. See
-  [Android app](#android-app-arm64-phones) and [`android/README.md`](android/README.md).
+  needs no Windows, root or Termux. Windows-only features stay off. An optional
+  Termux bridge lets you run Freebuff tasks from Harbor on the phone. See
+  [Android app](#android-app-arm64-phones), [`android/README.md`](android/README.md)
+  and [`termux/README.md`](termux/README.md).
 - Bun is only needed for `ccusage` token totals. zstd or Node zstd support is
   needed for compressed DeepAI logs. Freebuff live totals use the OS keychain
   and the Freebuff CLI. Missing optional tools give a note or estimate instead
@@ -192,6 +194,17 @@ now-playing widget, audio spectrum, Windows startup and PowerShell scripts stay
 off. Only ARM64 (`arm64-v8a`) phones are supported (Android 7.0 or newer). The
 workflow checks that each APK contains ARM64 libraries only. Details are in
 [`android/README.md`](android/README.md).
+
+#### Termux bridge (Freebuff)
+
+Harbor on Android can start Freebuff CLI tasks with a helper script in Termux
+on the same phone. The helper long-polls Harbor on `127.0.0.1:5573` (loopback
+only, bridge token), runs Freebuff in a `tmux` session, and reports status.
+Active tasks show in **Live agents** with source **Termux bridge**. In **+ Agents
+> Freebuff**, turn on **Run on Termux** to send a task. Harbor Settings has a
+**Termux bridge** section with the token and copyable setup commands. The
+bridge uses the same PIN login and opens nothing to the network. Setup steps
+are in [`termux/README.md`](termux/README.md).
 
 ### Access from a phone (LAN)
 
@@ -492,7 +505,9 @@ variable to point at another location.
 - Live agents: coding-agent processes on Windows plus DeepAI and Freebuff
   thread state files. DeepAI and Freebuff chat status follows real turn
   evidence and fresh launch activity; stale local launch registry entries no
-  longer keep finished chats marked working.
+  longer keep finished chats marked working. Active Freebuff tasks reported by
+  the Termux bridge helper on Android (`data/termux-bridge.json`) also appear,
+  with source **Termux bridge**.
 - Usage detection: Harbor ports the path detection from the ccusage adapters
   and tokscale (see `usage-sources.mjs`) and checks about 20 coding sources
   read-only (opencode, deepai, freebuff, codex, claude, copilot, amp,
@@ -680,6 +695,8 @@ browser files. CI runs the same tests on Ubuntu and Windows with Node 26
 | `scripts/restart-harbor.ps1`, `restart-lan.cmd`, `harbor-lan.bat` | Windows: stop stale `node server.mjs` listeners on port 5573 and restart Harbor (`harbor-lan.bat` for LAN) |
 | `start.cmd`, `start.sh`, `start-lan.cmd`, `start-lan.sh`, `data/` | Launchers and local runtime state (`data/` is git-ignored except `.gitkeep`) |
 | `android/` | Android app (ARM64): in-process Node 26, WebView, foreground service, Gradle build |
+| `termux-bridge.mjs` | Loopback bridge state and task queue for the Termux helper (`data/termux-bridge.json`) |
+| `termux/` | Termux helper script and setup guide for Freebuff tasks on Android |
 | `.github/workflows/android-apk.yml` | Ubuntu workflow that builds debug and release APKs and checks ARM64-only libraries |
 | `tools/cloudflared.exe` | Optional Cloudflare tunnel client (download separately; git-ignored) |
 | `docs/live-agents.md` | Live agent detection |

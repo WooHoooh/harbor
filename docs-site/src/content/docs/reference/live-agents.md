@@ -32,6 +32,7 @@ Missing or corrupt files become `notes` or `errors`.
 
 - `~/.agents/skills/harbor/.state/deepai-threads.json`: one `deepai` agent per active thread (title as name/task; terminal statuses skipped).
 - `.../.state/freebuff-agents.json`: `freebuff` agents with status `running`, `starting` or `configured`; a `pid` entry dedupes against the process scan.
+- `data/termux-bridge.json` (`HARBOR_TERMUX_BRIDGE`): `freebuff` agents for active tasks (`queued`, `starting`, `running`) reported by the Termux bridge helper on Android. They use `source: "Termux bridge"` and `pid: null`; finished tasks leave the list.
 
 **Dedup:** one row per pid, one row per state-file thread id.
 

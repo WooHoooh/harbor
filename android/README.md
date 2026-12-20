@@ -32,6 +32,24 @@ The app also sets `HARBOR_DEPS_AUTO_INSTALL=0` and `HARBOR_MCP_AUTO_INSTALL=0`.
 The app does not install the Freebuff CLI, DeepAI Code or the MCP bridge.
 Windows-only panels stay empty or show that they are unavailable.
 
+## Freebuff on Termux (optional)
+
+The Freebuff CLI is a terminal app, so Harbor on Android cannot run it directly.
+An optional bridge connects Harbor to a helper script in Termux on the same
+phone:
+
+- **Settings → Termux bridge** shows the bridge token and a **Copy setup
+  commands** button. **New token** rotates the token.
+- The helper (`termux/harbor-termux-bridge.mjs`) talks to Harbor over loopback
+  `127.0.0.1:5573` only, with the bridge token. It starts Freebuff in `tmux` and
+  reports task state back.
+- Active tasks show in **Live agents** with source **Termux bridge**.
+- In **+ Agents → Freebuff**, turn on **Run on Termux** to start a task.
+
+Harbor's PIN login stays the same. The bridge routes reject non-loopback
+requests and wrong tokens. Full steps, including the Termux Freebuff install
+(community build `@mbanucu/freebuff`), are in [`../termux/README.md`](../termux/README.md).
+
 ## Build on GitHub (no PC needed)
 
 The workflow `.github/workflows/android-apk.yml` builds on an Ubuntu runner
@@ -81,6 +99,9 @@ If a start fails, the app shows the Node error and log lines and has a
   readable to it. Most desktop agent state does not exist on a phone, so those
   panels stay empty. Custom providers in Settings still work.
 - The app has no LAN or tunnel mode; it listens on loopback only.
+- The Termux bridge needs Termux, `tmux`, Node 20+ and a working Freebuff CLI
+  in Termux. It runs one Freebuff task at a time. The official Freebuff npm
+  package has no Android support yet; use the community Termux build.
 - The Node engine is built without ICU. `toLocaleString` uses the default
   number format, and `Intl` is not available on the server side.
 

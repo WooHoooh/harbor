@@ -14,6 +14,7 @@ import {
   freebuffLockPath,
 } from './paths.mjs';
 import { createChatFolder, removeEmptyChatFolder } from './chat-folders.mjs';
+import { enqueueTermuxTask, termuxBridgeStatus } from './termux-bridge.mjs';
 
 const PROJECT_CWD = process.cwd();
 
@@ -172,24 +173,46 @@ async function deepaiStatus() {
   };
 }
 
+function termuxSpawnInfo() {
+  const status = termuxBridgeStatus();
+  const helper = status.helper || null;
+  return {
+    connected: status.connected === true,
+    available: status.connected === true,
+    busy: status.busy === true,
+    freebuffVersion: helper ? helper.freebuffVersion || null : null,
+    root: helper ? helper.root || null : null,
+    lastSeenAt: helper ? helper.lastSeenAt || null : null,
+    activeTask: status.activeTask ? {
+      id: status.activeTask.id,
+      title: status.activeTask.title,
+      status: status.activeTask.status,
+      startedAt: status.activeTask.startedAt || null,
+    } : null,
+  };
+}
+
 export async function getSpawnStatus() {
   const busy = freebuffBusy();
   const helperReady = fs.existsSync(freebuffContactHelperPath());
+  const termux = termuxSpawnInfo();
+  const combinedBusy = busy || termux.busy;
   const deepai = await deepaiStatus();
   return {
     ok: true,
     maxAgents: DEEPAI_MAX + FREEBUFF_MAX,
     projectFolder: chatsRootPath().replace(/\\/g, '/'),
-    freebuffBusy: busy,
+    freebuffBusy: combinedBusy,
     providers: {
       deepai,
       freebuff: {
-        available: helperReady && !busy,
+        available: !combinedBusy && (helperReady || termux.connected),
         helperReady,
-        busy,
+        busy: combinedBusy,
         max: FREEBUFF_MAX,
         min: 1,
-        running: busy ? 1 : 0,
+        running: combinedBusy ? 1 : 0,
+        termux,
       },
     },
   };
@@ -404,13 +427,40 @@ async function spawnDeepAi(input, prompt) {
   return buildDeepAiResult(count, launched, failed, model, effort);
 }
 
+function spawnFreebuffTermux(prompt) {
+  const title = shortTitle(prompt, 56);
+  const task = enqueueTermuxTask({ prompt: freebuffTaskPrompt(prompt), title });
+  return {
+    ok: true,
+    requested: 1,
+    provider: 'freebuff',
+    distribution: { freebuff: 1 },
+    launched: [{
+      provider: 'freebuff',
+      threadId: null,
+      title,
+      status: 'starting',
+      model: null,
+      effort: null,
+      note: 'Queued on Termux. It appears in Live agents while it works.',
+    }],
+    failed: [],
+    message: 'Queued 1 Freebuff task on Termux.',
+    termux: { taskId: task.id, connected: true },
+  };
+}
+
 async function spawnFreebuff(input, prompt) {
   const count = normalizeCount(input.count, 'freebuff');
   const explicitCwd = typeof input.cwd === 'string' && input.cwd.trim() ? resolveCwd(input.cwd) : '';
 
   const helper = freebuffContactHelperPath();
-  if (!fs.existsSync(helper)) {
-    throw new Error('Freebuff contact helper was not found on this computer. Set HARBOR_FREEBUFF_CONTACT to the freebuff-contact.mjs helper.');
+  const helperReady = fs.existsSync(helper);
+  const viaTermux = input.via === 'termux' || (!helperReady && termuxBridgeStatus().connected === true);
+  if (viaTermux) return spawnFreebuffTermux(prompt);
+
+  if (!helperReady) {
+    throw new Error('Freebuff helper was not found on this computer. Start the Termux helper on the phone, or set HARBOR_FREEBUFF_CONTACT to the freebuff-contact.mjs helper.');
   }
   if (freebuffBusy()) {
     throw new Error('A Freebuff task is already running. Wait for it to finish before spawning another Freebuff agent.');

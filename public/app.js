@@ -29,6 +29,9 @@
   const MCP_FREEBUFF_INSTALL_URL = "/api/mcp/freebuff/install";
   const DEPENDENCIES_URL = "/api/dependencies";
   const DEPENDENCIES_INSTALL_URL = "/api/dependencies/install";
+  const TERMUX_STATUS_URL = "/api/termux/status";
+  const TERMUX_ROTATE_URL = "/api/termux/token/rotate";
+  const TERMUX_SETUP_SCRIPT_URL = "https://raw.githubusercontent.com/WooHoooh/harbor/main/termux/harbor-termux-bridge.mjs";
   const AUTH_STATUS_URL = "/api/auth/status";
   const AUTH_LOGOUT_URL = "/api/auth/logout";
   const AUTH_CHANGE_PIN_URL = "/api/auth/change-pin";
@@ -337,6 +340,7 @@
     connectionsSelected: null,
     update: { checking: false, applying: false, info: null, applyAvailable: false, confirmApply: false, message: "", tone: "" },
     dependencies: { loaded: false, loading: false, busy: false, data: null, error: "", message: "", tone: "" },
+    termux: { loaded: false, loading: false, busy: false, data: null, error: "", message: "", tone: "" },
     treeController: null,
     treeHost: null,
     treeMeta: null,
@@ -8909,6 +8913,191 @@
     }
   }
 
+  function termuxSetupCommands(token) {
+    const value = textValue(token);
+    return [
+      "pkg install -y nodejs tmux curl",
+      "npm install -g @mbanucu/freebuff",
+      "freebuff login",
+      "curl -fsSL " + TERMUX_SETUP_SCRIPT_URL + " -o ~/harbor-termux-bridge.mjs",
+      "node ~/harbor-termux-bridge.mjs setup --token " + (value || "<TOKEN>"),
+      "termux-wake-lock",
+      "node ~/harbor-termux-bridge.mjs run"
+    ].join("\n");
+  }
+
+  function paintTermuxSection() {
+    const body = byId("termuxBody");
+    if (!body || !body.isConnected) return;
+    const state = app.termux;
+    const data = isRecord(state.data) ? state.data : null;
+    body.replaceChildren();
+    if (!data) {
+      const status = el("p", "dependencies-status" + (state.error ? " is-error" : " is-pending"), state.error || (state.loading ? "Checking the Termux bridge\u2026" : "Termux bridge status is not available."));
+      attr(status, "role", "status");
+      body.appendChild(status);
+      return;
+    }
+    const helper = isRecord(data.helper) ? data.helper : null;
+    const rows = el("div", "dependency-list termux-status-list");
+    function addRow(name, value, ok) {
+      const item = el("div", "dependency-row");
+      item.appendChild(el("span", "dependency-dot" + (ok ? " is-ready" : "")));
+      const copy = el("div", "dependency-copy");
+      const line = el("div", "dependency-name-line");
+      line.appendChild(el("span", "dependency-name", name));
+      line.appendChild(el("span", "dependency-state", value));
+      copy.appendChild(line);
+      item.appendChild(copy);
+      rows.appendChild(item);
+    }
+    addRow("Helper", data.connected ? "Connected" : "Not connected", Boolean(data.connected));
+    if (helper) {
+      addRow("Freebuff CLI", textValue(helper.freebuffVersion) ? "v" + textValue(helper.freebuffVersion) : "version not reported", Boolean(helper.freebuffVersion));
+      if (textValue(helper.root)) addRow("Task root", textValue(helper.root), true);
+    }
+    if (isRecord(data.activeTask)) {
+      addRow("Active task", (textValue(data.activeTask.title) || "Freebuff task") + " · " + (textValue(data.activeTask.status) || "running"), true);
+    }
+    body.appendChild(rows);
+
+    if (textValue(data.token)) {
+      const tokenBlock = el("div", "termux-token-block");
+      tokenBlock.appendChild(el("p", "setting-label", "Bridge token"));
+      const tokenRow = el("div", "termux-token-row");
+      tokenRow.appendChild(el("code", "termux-token", textValue(data.token)));
+      const copyToken = el("button", "btn btn-sm", "Copy token");
+      copyToken.type = "button";
+      copyToken.addEventListener("click", async function () {
+        const copied = await copyText(textValue(data.token));
+        announce(copied ? "Bridge token copied." : "Copy failed.");
+      });
+      tokenRow.appendChild(copyToken);
+      tokenBlock.appendChild(tokenRow);
+      tokenBlock.appendChild(el("p", "setting-note", "Keep this token private. It lets a local helper in Termux talk to Harbor without your PIN. It works on this phone only."));
+      body.appendChild(tokenBlock);
+    }
+
+    const commandsBlock = el("div", "termux-commands-block");
+    const commandsHead = el("div", "termux-commands-head");
+    commandsHead.appendChild(el("p", "setting-label", "Termux setup commands"));
+    const copyCommands = el("button", "btn btn-sm", "Copy setup commands");
+    copyCommands.type = "button";
+    copyCommands.addEventListener("click", async function () {
+      const copied = await copyText(termuxSetupCommands(data.token));
+      app.termux.message = copied ? "Setup commands copied. Paste them in Termux." : "Copy failed.";
+      app.termux.tone = copied ? "success" : "error";
+      paintTermuxSection();
+      announce(app.termux.message);
+    });
+    commandsHead.appendChild(copyCommands);
+    commandsBlock.appendChild(commandsHead);
+    commandsBlock.appendChild(el("pre", "termux-commands", termuxSetupCommands(data.token)));
+    commandsBlock.appendChild(el("p", "setting-note", "The first commands install the Freebuff CLI for Termux (community build). Steps and limits: termux/README.md in the Harbor repository."));
+    body.appendChild(commandsBlock);
+
+    const actions = el("div", "dependencies-actions termux-actions");
+    const refresh = el("button", "btn btn-sm", state.loading ? "Refreshing\u2026" : "Refresh");
+    refresh.type = "button";
+    refresh.disabled = state.loading || state.busy;
+    refresh.addEventListener("click", function () { loadTermuxStatus(true); });
+    actions.appendChild(refresh);
+    const rotate = el("button", "btn btn-sm", "New token");
+    rotate.type = "button";
+    rotate.disabled = state.busy || state.loading;
+    rotate.addEventListener("click", function () { rotateTermuxToken(); });
+    actions.appendChild(rotate);
+    body.appendChild(actions);
+
+    const tasks = Array.isArray(data.recentTasks) ? data.recentTasks.slice(0, 5) : [];
+    if (tasks.length) {
+      const list = el("div", "termux-tasks");
+      list.appendChild(el("p", "setting-label", "Recent Termux tasks"));
+      tasks.forEach(function (task) {
+        if (!isRecord(task)) return;
+        const line = el("p", "termux-task-row");
+        line.textContent = (textValue(task.title) || "Freebuff task") + " — " + (textValue(task.status) || "unknown") + (textValue(task.error) ? ": " + textValue(task.error) : "");
+        list.appendChild(line);
+      });
+      body.appendChild(list);
+    }
+
+    const note = state.error || state.message;
+    if (note) {
+      const isNetwork = /^(Could not reach|Harbor server|Cannot reach|Failed to fetch|NetworkError)/i.test(note);
+      const status = el("p", "dependencies-status" + (state.error || state.tone === "error" ? " is-error" : ""));
+      attr(status, "role", "status");
+      attr(status, "aria-live", "polite");
+      status.textContent = isNetwork ? "Could not reach the Harbor server. Check that Harbor is running, then try again." : note;
+      body.appendChild(status);
+    }
+  }
+
+  async function loadTermuxStatus(force) {
+    if (app.termux.loading) return;
+    if (app.termux.loaded && !force && app.termux.data) {
+      paintTermuxSection();
+      return;
+    }
+    app.termux.loading = true;
+    app.termux.error = "";
+    if (!app.termux.data) paintTermuxSection();
+    try {
+      const payload = await requestJSON(TERMUX_STATUS_URL, { timeoutMs: 15000 });
+      if (!isRecord(payload)) throw new Error("Harbor sent unexpected Termux bridge data.");
+      app.termux.data = payload;
+      app.termux.loaded = true;
+    } catch (error) {
+      app.termux.error = errorMessage(error) || "Could not check the Termux bridge.";
+    } finally {
+      app.termux.loading = false;
+      paintTermuxSection();
+    }
+  }
+
+  async function rotateTermuxToken() {
+    const state = app.termux;
+    if (state.busy) return;
+    state.busy = true;
+    state.message = "";
+    state.error = "";
+    paintTermuxSection();
+    try {
+      const result = await requestJSON(TERMUX_ROTATE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        timeoutMs: 15000,
+        body: "{}"
+      });
+      if (!isRecord(result)) throw new Error("Harbor sent unexpected Termux bridge data.");
+      app.termux.data = result;
+      app.termux.message = "New token made. Run setup again in Termux with the new commands, then restart the helper.";
+      app.termux.tone = "success";
+      announce(app.termux.message);
+    } catch (error) {
+      app.termux.tone = "error";
+      app.termux.error = errorMessage(error) || "Could not replace the token.";
+    } finally {
+      state.busy = false;
+      paintTermuxSection();
+    }
+  }
+
+  function buildTermuxSection() {
+    const section = el("section", "settings-card settings-termux");
+    section.setAttribute("aria-labelledby", "termuxTitle");
+    const head = el("div", "drawer-section-head");
+    const title = el("h3", "setting-label", "Termux bridge (Freebuff on Android)");
+    title.id = "termuxTitle";
+    head.appendChild(title);
+    head.appendChild(el("p", "drawer-intro", "Run Freebuff CLI inside Termux on the phone. Harbor starts tasks, shows them in Live agents, and reports their result."));
+    section.appendChild(head);
+    const body = el("div", "dependencies-body termux-body");
+    body.id = "termuxBody";
+    section.appendChild(body);
+    return section;
+  }
+
   function buildSettingsView(view) {
     dom.connectionsBody = null;
     dom.connectionsRail = null;
@@ -8937,6 +9126,8 @@
     if (connectionsCard) connectionsCard.after(dependencies);
     else if (footnote) page.insertBefore(dependencies, footnote);
     else page.appendChild(dependencies);
+    const termuxSection = buildTermuxSection();
+    dependencies.after(termuxSection);
     [themes, updates, prefs, keybinds].forEach(function (section) {
       if (footnote) page.insertBefore(section, footnote);
       else page.appendChild(section);
@@ -8953,6 +9144,7 @@
     renderDrawer();
     renderSecuritySettings(page);
     loadDependencies(true);
+    loadTermuxStatus(true);
     if (!app.providers) loadProviders();
   }
 
@@ -9548,7 +9740,7 @@
     let model = textValue(app.prefs.deepaiModel);
     if (!models.some(function (item) { return item.id === model; })) model = models[0] ? models[0].id : "deepseek-v4.1-flash";
     const effort = effortForModel("deepai", model, app.prefs.deepaiEffort);
-    return { provider: "deepai", prompt: "", count: 1, model: model, effort: effort };
+    return { provider: "deepai", prompt: "", count: 1, model: model, effort: effort, termux: false };
   }
 
   function spawnProviderId(value) {
@@ -9584,8 +9776,19 @@
       if (running > 0) return "DeepAI: " + running + " running, " + free + " of " + maxSlots + " slots free.";
       return "DeepAI: ready. " + maxSlots + " of " + maxSlots + " slots free.";
     }
-    if (info.busy) return "Freebuff: busy. One task runs at a time; wait for it to finish.";
-    if (info.available) return "Freebuff: ready. One task runs at a time.";
+    const termux = isRecord(info.termux) ? info.termux : null;
+    if (info.busy) {
+      if (termux && isRecord(termux.activeTask) && textValue(termux.activeTask.title)) {
+        return "Freebuff: busy on Termux with \"" + textValue(termux.activeTask.title) + "\". One task runs at a time.";
+      }
+      return "Freebuff: busy. One task runs at a time; wait for it to finish.";
+    }
+    if (info.available) {
+      if (termux && termux.connected && info.helperReady === false) return "Freebuff: ready on Termux. One task runs at a time.";
+      if (termux && termux.connected) return "Freebuff: ready here and on Termux. One task runs at a time.";
+      return "Freebuff: ready. One task runs at a time.";
+    }
+    if (info.helperReady === false) return "Freebuff: unavailable. Start the Termux bridge in Termux to run Freebuff on the phone.";
     return "Freebuff: unavailable.";
   }
 
@@ -9596,6 +9799,12 @@
     const provider = spawnProviderId(form.provider);
     const count = spawnCountValue(form.count);
     form.count = count;
+    const info = spawnProviderInfo(app.spawn.status, provider);
+    const termuxInfo = provider === "freebuff" && info && isRecord(info.termux) ? info.termux : null;
+    const termuxConnected = Boolean(termuxInfo && termuxInfo.connected);
+    const freebuffHere = Boolean(info && info.helperReady !== false);
+    const useTermux = provider === "freebuff" && termuxConnected && (Boolean(form.termux) || !freebuffHere);
+    if (provider === "freebuff" && termuxConnected) form.termux = useTermux;
     (ui.providerButtons || []).forEach(function (button) {
       const active = button.getAttribute("data-spawn-provider") === provider;
       button.classList.toggle("is-active", active);
@@ -9603,15 +9812,26 @@
       button.disabled = app.spawn.busy;
     });
     if (ui.deepaiOptions) ui.deepaiOptions.hidden = provider !== "deepai";
+    if (ui.termuxField) {
+      const showTermux = provider === "freebuff" && termuxConnected;
+      ui.termuxField.hidden = !showTermux;
+      if (ui.termuxCheck) {
+        ui.termuxCheck.disabled = app.spawn.busy || (showTermux && !freebuffHere);
+        ui.termuxCheck.checked = showTermux ? useTermux : false;
+      }
+    }
     if (ui.prompt) {
       ui.prompt.placeholder = provider === "deepai" ? "What should the DeepAI agents work on?" : "What should the Freebuff agent work on?";
       ui.prompt.disabled = app.spawn.busy;
     }
     if (ui.promptHint) {
       const folder = textValue(app.spawn.status && app.spawn.status.projectFolder) || "HarborChats";
+      const termuxRoot = textValue(termuxInfo && termuxInfo.root);
       ui.promptHint.textContent = provider === "deepai"
         ? "Starts real DeepAI Code chats. Each chat gets its own folder in " + folder + "."
-        : "Starts one Freebuff task. It gets its own folder in " + folder + ".";
+        : useTermux
+          ? "Starts one Freebuff task in Termux on the phone, in a new folder" + (termuxRoot ? " under " + termuxRoot : " under the Termux bridge root") + "."
+          : "Starts one Freebuff task. It gets its own folder in " + folder + ".";
     }
     if (ui.close) ui.close.disabled = app.spawn.busy;
     if (ui.cancel) ui.cancel.disabled = app.spawn.busy;
@@ -9644,15 +9864,15 @@
       ui.error.hidden = !app.spawn.error;
       ui.error.textContent = app.spawn.error || "";
     }
-    const info = spawnProviderInfo(app.spawn.status, provider);
     const freeSlots = info ? toNumber(info.freeSlots) : null;
     const hasGoal = Boolean(textValue(form.prompt));
     let reason = "";
     if (!hasGoal) reason = "Write a goal first.";
-    else if (info && info.helperReady === false) reason = spawnProviderName(provider) + " is not available on this computer.";
+    else if (provider === "deepai" && info && info.helperReady === false) reason = "DeepAI is not available on this computer.";
+    else if (provider === "freebuff" && info && info.busy) reason = "A Freebuff task is already running. Wait for it to finish.";
+    else if (provider === "freebuff" && info && !info.available) reason = "Freebuff is not available. Start the Termux bridge in Termux, then try again.";
     else if (provider === "deepai" && info && (info.busy || freeSlots === 0)) reason = "DeepAI has no free slots. Wait for an agent to finish.";
     else if (provider === "deepai" && info && freeSlots !== null && count > freeSlots) reason = "Only " + freeSlots + " free slot" + (freeSlots === 1 ? "" : "s") + " left. Lower the count.";
-    else if (provider === "freebuff" && info && info.busy) reason = "A Freebuff task is already running. Wait for it to finish.";
     if (ui.blockNote) {
       ui.blockNote.hidden = !hasGoal || !reason || app.spawn.busy;
       ui.blockNote.textContent = hasGoal && reason ? reason : "";
@@ -9662,7 +9882,7 @@
       ? "Starting…"
       : provider === "deepai"
         ? "Spawn " + count + " DeepAI agent" + (count === 1 ? "" : "s")
-        : "Spawn Freebuff agent";
+        : useTermux ? "Run Freebuff on Termux" : "Spawn Freebuff agent";
     ui.submit.title = reason || "";
   }
 
@@ -9752,7 +9972,7 @@
     title.appendChild(makeIcon("plus"));
     title.appendChild(el("span", "", "Agents"));
     titleWrap.appendChild(title);
-    titleWrap.appendChild(el("p", "spawn-sub", "Spawn DeepAI agents or a Freebuff task on this computer."));
+    titleWrap.appendChild(el("p", "spawn-sub", "Spawn DeepAI agents or a Freebuff task here or on Termux."));
     head.appendChild(titleWrap);
     const close = el("button", "icon-btn spawn-close", "");
     close.type = "button";
@@ -9872,6 +10092,16 @@
     effortSelect.addEventListener("change", function () { form.effort = effortSelect.value; updateSpawnUi(); });
     domForm.appendChild(options);
 
+    const termuxField = el("label", "spawn-termux-field");
+    termuxField.hidden = true;
+    const termuxCheck = el("input", "spawn-termux-check");
+    termuxCheck.type = "checkbox";
+    termuxCheck.checked = Boolean(form.termux);
+    termuxField.appendChild(termuxCheck);
+    termuxField.appendChild(el("span", "", "Run on Termux (Freebuff CLI on the phone)"));
+    domForm.appendChild(termuxField);
+    termuxCheck.addEventListener("change", function () { form.termux = termuxCheck.checked; updateSpawnUi(); });
+
     const status = el("p", "spawn-provider-status");
     const statusMark = el("span", "spawn-status-mark");
     status.appendChild(statusMark);
@@ -9904,6 +10134,8 @@
       prompt: prompt,
       promptHint: promptHint,
       deepaiOptions: options,
+      termuxField: termuxField,
+      termuxCheck: termuxCheck,
       range: range,
       countInput: countInput,
       countHint: countHint,
@@ -9956,6 +10188,9 @@
     updateSpawnUi();
     try {
       const body = { provider: provider, prompt: promptValue };
+      if (provider === "freebuff") {
+        body.via = form.termux ? "termux" : "local";
+      }
       if (provider === "deepai") {
         body.count = count;
         body.model = form.model;

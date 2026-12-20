@@ -12,7 +12,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { deepaiThreadsPath, freebuffAgentsPath } from '../paths.mjs';
+import { deepaiThreadsPath, freebuffAgentsPath, termuxBridgePath } from '../paths.mjs';
 
 const PS_TIMEOUT_MS = 4000;
 const MAX_COMMAND_CHARS = 200;
@@ -20,6 +20,9 @@ const MAX_STATE_BYTES = 4 * 1024 * 1024;
 
 const deepAIThreadsFile = () => deepaiThreadsPath();
 const freebuffAgentsFile = () => freebuffAgentsPath();
+const termuxBridgeFile = () => termuxBridgePath();
+const TERMUX_ACTIVE_STATES = new Set(['queued', 'starting', 'running']);
+const TERMUX_HELPER_STALE_MS = 120000;
 
 const PS_QUERY = [
   'Get-CimInstance Win32_Process',
@@ -50,6 +53,7 @@ export async function collectLiveAgents() {
   try { await scanProcesses(out); } catch (err) { out.errors.push(`process scan failed: ${msg(err)}`); }
   try { scanDeepAIThreads(out); } catch (err) { out.errors.push(`deepai-threads read failed: ${msg(err)}`); }
   try { scanFreebuffAgents(out); } catch (err) { out.errors.push(`freebuff-agents read failed: ${msg(err)}`); }
+  try { scanTermuxTasks(out); } catch (err) { out.errors.push(`termux-bridge read failed: ${msg(err)}`); }
   dedupe(out);
   return out;
 }
@@ -288,6 +292,34 @@ function scanFreebuffAgents(out) {
   }
 }
 
+function scanTermuxTasks(out) {
+  const data = readStateJson(termuxBridgeFile(), 'termux-bridge', out);
+  if (data === null) return;
+  const helperSeenMs = Date.parse(String((data.helper && data.helper.lastSeenAt) || ''));
+  const helperStale = Number.isFinite(helperSeenMs) && Date.now() - helperSeenMs > TERMUX_HELPER_STALE_MS;
+  for (const t of asArray(data, 'termux-bridge', out)) {
+    const id = pick(t, ['id']);
+    if (id === undefined) { out.notes.push('termux-bridge task without id skipped'); continue; }
+    const status = String(pick(t, ['status']) || '').toLowerCase();
+    if (!TERMUX_ACTIVE_STATES.has(status)) continue;
+    if (helperStale && status === 'running') continue;
+    const title = cleanLabel(pick(t, ['title', 'name']), 'Freebuff task (Termux)');
+    out.agents.push({
+      id: idFor(`termux:${id}`),
+      provider: 'freebuff',
+      name: title,
+      pid: null,
+      processName: null,
+      task: title,
+      status: status === 'running' ? 'running' : 'starting',
+      startedAt: validIso(pick(t, ['startedAt', 'createdAt'])),
+      command: trim(`termux task ${id}`, MAX_COMMAND_CHARS),
+      threadId: null,
+      source: 'Termux bridge',
+    });
+  }
+}
+
 function readStateJson(file, label, out) {
   let st;
   try {
@@ -310,7 +342,7 @@ function readStateJson(file, label, out) {
 function asArray(data, label, out) {
   if (Array.isArray(data)) return data.filter(isObject);
   if (isObject(data)) {
-    for (const k of ['agents', 'threads', 'items', 'data']) {
+    for (const k of ['agents', 'threads', 'items', 'data', 'tasks']) {
       if (Array.isArray(data[k])) return data[k].filter(isObject);
     }
   }

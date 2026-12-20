@@ -1696,6 +1696,20 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
   .usage-unlimited, .usage-theos { padding: 0 14px 10px; }
 }
 [data-theme="light"] .theos-buy:hover { background: var(--hover); }
+
+/* Termux bridge (Freebuff on Android) */
+.spawn-termux-field { display: flex; align-items: center; gap: 10px; margin: 2px 0 0; color: var(--text-2); font: 12px/1.45 var(--sans); cursor: pointer; }
+.spawn-termux-field[hidden] { display: none; }
+.spawn-termux-check { width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--text); }
+.termux-body { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
+.termux-token-block, .termux-commands-block, .termux-tasks { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.termux-token-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.termux-token { min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--text-2); font: 11px/1.45 var(--mono); overflow-wrap: anywhere; user-select: all; }
+.termux-commands-head { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.termux-commands { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--control); color: var(--text-2); font: 11px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.termux-actions { flex-wrap: wrap; }
+.termux-task-row { margin: 0; color: var(--text-3); font: 11.5px/1.5 var(--sans); overflow-wrap: anywhere; }
+.setting-note { margin: 0; color: var(--text-3); font: 11px/1.5 var(--sans); }
 @media (prefers-reduced-motion: reduce) {
   .view, .tree-intro, .theos-bar-fill, .status-dot.is-live { animation: none !important; }
 }
