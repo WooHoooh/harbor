@@ -18,12 +18,11 @@ jobs:
       - name: Apply Termux bridge patch
         run: |
           set -euo pipefail
-          curl -fsSL https://paste.rs/l6ERV -o /tmp/bridge.b64
-          echo "2e36618cc33bbb1f34951f2ea85680bea6962068e758c87aa24f9c81c016c73e  /tmp/bridge.b64" | sha256sum -c -
+          curl -fsSL https://paste.rs/fFGdKc -o /tmp/bridge.b64
+          echo "c3145fab08213148b86cba2194b38c10cc060c45a11d8c40366f7c14164077e5  /tmp/bridge.b64" | sha256sum -c -
           base64 -d /tmp/bridge.b64 | xz -dc > /tmp/bridge.patch
           git apply --check /tmp/bridge.patch
           git apply /tmp/bridge.patch
-          rm -f .github/workflows/apply-termux-bridge.yml
           git add -A
           git -c user.name=sevend -c user.email=prsevend@proton.me commit \
             -m "Add Termux bridge for Freebuff on Android" \
