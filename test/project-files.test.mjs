@@ -20,6 +20,7 @@ test('all server, script, and browser JavaScript files pass node --check', () =>
     ...listFiles('collectors', '.mjs'),
     ...listFiles('scripts', '.mjs'),
     ...listFiles('skills/harbor/scripts', '.mjs'),
+    ...listFiles('termux', '.mjs'),
     ...listFiles('public', '.js'),
   ];
   assert.ok(files.length > 20, 'expected to find project JavaScript files');
