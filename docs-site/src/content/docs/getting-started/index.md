@@ -18,6 +18,8 @@ The app is locked until you enter the PIN. Before login it shows only the lock s
 - Node 26 or newer.
 - A modern browser.
 - Optional local coding apps for local providers.
+- Freebuff Desktop & CLI Installed
+- DeepAI Desktop Installed.
 
 A fresh clone starts with the server, Settings, custom provider chat, and file collectors for data that exists on your machine. Harbor bundles the Harbor skill (`skills/harbor`) and can install the Freebuff CLI, the Freebuff MCP bridge, and DeepAI Code when they are missing. Harbor does not bundle OpenCode, Claude, or Codex. Freebuff and DeepAI sign-in stay in their own apps.
 
