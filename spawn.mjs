@@ -460,7 +460,7 @@ async function spawnFreebuff(input, prompt) {
   if (viaTermux) return spawnFreebuffTermux(prompt);
 
   if (!helperReady) {
-    throw new Error('Freebuff helper was not found on this computer. Start the Termux helper on the phone, or set HARBOR_FREEBUFF_CONTACT to the freebuff-contact.mjs helper.');
+    throw new Error('Freebuff contact helper was not found on this computer. Start the Termux helper on the phone, or set HARBOR_FREEBUFF_CONTACT to the freebuff-contact.mjs helper.');
   }
   if (freebuffBusy()) {
     throw new Error('A Freebuff task is already running. Wait for it to finish before spawning another Freebuff agent.');
