@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Harbor</string>
+    <string name="status_starting">Starting Harbor on this phone…</string>
+    <string name="status_note">Harbor runs only on this phone at 127.0.0.1:5573. It needs no PC.</string>
+    <string name="status_failed">Harbor could not start.</string>
+    <string name="status_failed_note">Close the app and open it again.</string>
+    <string name="status_restarting">Restarting Harbor…</string>
+    <string name="status_connection_lost">Connection lost: %1$s</string>
+    <string name="status_connection_note">Waiting for the local server to come back…</string>
+    <string name="action_restart">Restart Harbor</string>
+    <string name="notification_channel">Harbor server</string>
+    <string name="notification_channel_desc">Keeps the local Harbor server running.</string>
+    <string name="notification_text">Local server running on 127.0.0.1:5573</string>
+</resources>
