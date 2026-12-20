@@ -1,10 +1,16 @@
-# Harbor
+ <p align="center">
+  <img src="./site/assets/harbor-mark.svg" alt="harbors logo" width="160">
+</p>
 
-Harbor is a local dashboard for AI coding agents. It reads state already on
+<h1 align="center">Harbor</h1>
+
+<p align="center">
+  Harbor is a local dashboard for AI coding agents. It reads state already on
 this machine and shows running agents, token usage, models, provider connections
 and limits on one page. It uses Node built-ins only: no runtime dependencies and
 no build step. The small `package.json` only holds metadata and start/test
 scripts.
+</p>
 
 The server binds to loopback by default; LAN access is opt-in. Harbor sends
 network requests only for features that need them: model discovery and chat for
