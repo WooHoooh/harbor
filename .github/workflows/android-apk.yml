@@ -8,6 +8,7 @@ on:
       - '*.mjs'
       - 'collectors/**'
       - 'public/**'
+      - 'termux/**'
       - 'package.json'
       - '.github/workflows/android-apk.yml'
 
