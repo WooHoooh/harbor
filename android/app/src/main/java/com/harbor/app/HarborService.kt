@@ -66,7 +66,7 @@ class HarborService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setSmallIcon(R.drawable.ic_harbor)
+            .setSmallIcon(R.drawable.ic_harbor_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.notification_text))
             .setContentIntent(open)

@@ -4,4 +4,5 @@
     <color name="fg">#E6EDF3</color>
     <color name="muted">#8FA3B8</color>
     <color name="accent">#38BDF8</color>
+    <color name="ic_harbor_background">#F2F2F2</color>
 </resources>
