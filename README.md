@@ -44,6 +44,10 @@ if this readme seems confusing, please go to https://prsevend.github.io/harbor/d
 - macOS and Linux: the server, dashboard, Settings, custom provider chat, and
   file-based collectors run. Windows-only panels stay empty or say they are
   unavailable, and live agent detection uses state files alone.
+- Android (ARM64 phones): an optional app in `android/` runs the server on the
+  phone at `127.0.0.1:5573` with no PC. It uses a bundled Node 26 engine. It
+  needs no Windows, root or Termux. Windows-only features stay off. See
+  [Android app](#android-app-arm64-phones) and [`android/README.md`](android/README.md).
 - Bun is only needed for `ccusage` token totals. zstd or Node zstd support is
   needed for compressed DeepAI logs. Freebuff live totals use the OS keychain
   and the Freebuff CLI. Missing optional tools give a note or estimate instead
@@ -167,6 +171,27 @@ supported when `HARBOR_PORT` is unset. On sh:
 `HARBOR_PORT=5580 node server.mjs`. On PowerShell:
 `$env:HARBOR_PORT=5580; node server.mjs`. The server listens on `127.0.0.1`
 only by default.
+
+### Android app (ARM64 phones)
+
+Harbor has an Android app in `android/`. It runs the server on the phone, on
+`127.0.0.1:5573`, and shows the dashboard in a WebView. You do not need a PC or
+Windows. Build it with GitHub Actions on Ubuntu and install the APK:
+
+1. On GitHub, open **Actions > Android APK > Run workflow**.
+2. Wait for the run to finish, then download the `harbor-android-arm64`
+   artifact. It holds `Harbor.apk` (release) and `Harbor-debug.apk` (debug).
+3. Open an APK on the phone and allow install from that source.
+4. Open **Harbor**, then open `http://127.0.0.1:5573/setup` in the app to make
+   your PIN.
+
+The app sets `HARBOR_HOST=127.0.0.1`, `HARBOR_PORT=5573`,
+`HARBOR_DATA_DIR` in private app storage, `HARBOR_AUDIO_LEVELS_DISABLED=1`,
+`HARBOR_DEPS_AUTO_INSTALL=0` and `HARBOR_MCP_AUTO_INSTALL=0`. The process scan,
+now-playing widget, audio spectrum, Windows startup and PowerShell scripts stay
+off. Only ARM64 (`arm64-v8a`) phones are supported (Android 7.0 or newer). The
+workflow checks that each APK contains ARM64 libraries only. Details are in
+[`android/README.md`](android/README.md).
 
 ### Access from a phone (LAN)
 
@@ -654,6 +679,8 @@ browser files. CI runs the same tests on Ubuntu and Windows with Node 26
 | `scripts/windows-startup.ps1`, `scripts/start-hidden.vbs` | Optional Windows sign-in startup entry (asks for UAC) and hidden launcher |
 | `scripts/restart-harbor.ps1`, `restart-lan.cmd`, `harbor-lan.bat` | Windows: stop stale `node server.mjs` listeners on port 5573 and restart Harbor (`harbor-lan.bat` for LAN) |
 | `start.cmd`, `start.sh`, `start-lan.cmd`, `start-lan.sh`, `data/` | Launchers and local runtime state (`data/` is git-ignored except `.gitkeep`) |
+| `android/` | Android app (ARM64): in-process Node 26, WebView, foreground service, Gradle build |
+| `.github/workflows/android-apk.yml` | Ubuntu workflow that builds debug and release APKs and checks ARM64-only libraries |
 | `tools/cloudflared.exe` | Optional Cloudflare tunnel client (download separately; git-ignored) |
 | `docs/live-agents.md` | Live agent detection |
 
