@@ -28,7 +28,6 @@ jobs:
           git -c user.name=sevend -c user.email=prsevend@proton.me commit \
             -m "Add Termux bridge for Freebuff on Android" \
             -m "Harbor on Android can now see and start Freebuff tasks in Termux over loopback, with a bridge token and a Run on Termux option in the + Agents dialog." \
-            -m "🤖 Generated with Freebuff
-
-Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            -m "🤖 Generated with Freebuff" \
+            -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
           git push origin HEAD:main
