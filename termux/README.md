@@ -210,6 +210,8 @@ Limits for DeepAI on the phone:
   `~/HarborChats`, chats under `~/.config/manicode/projects`. Harbor shows
   status and the last output only; the chat itself stays in Termux.
 - DeepAI chat files stay in proot under `/root/HarborChats` (on the phone:
+  `$PREFIX/var/lib/proot-distro/containers/ubuntu/rootfs/root/HarborChats`; older
+  proot-distro versions use
   `$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu/root/HarborChats`).
   DeepAI's own state stays in proot under `/root/.deepai-code`. Harbor keeps a
   synced copy in app storage so Chat and Agents can read and control it.

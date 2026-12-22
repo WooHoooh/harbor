@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.0';
+const HELPER_VERSION = '1.1.1';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -301,13 +301,24 @@ const deepAiCache = {
   lastMissingPostAt: 0,
 };
 
+// proot-distro 5.x stores containers as containers/<name>/rootfs. Older
+// versions used installed-rootfs/<name>. Check both.
+function resolveProotRootfs(prefix, distro) {
+  const base = path.join(prefix, 'var', 'lib', 'proot-distro');
+  const modern = path.join(base, 'containers', distro, 'rootfs');
+  const legacy = path.join(base, 'installed-rootfs', distro);
+  if (fs.existsSync(modern)) return modern;
+  if (fs.existsSync(legacy)) return legacy;
+  return modern;
+}
+
 function deepAiLayout(config) {
   const configuredRootfs = String(config.deepaiRootfs || '').trim();
   const prefix = process.env.PREFIX || '';
   const distro = String(config.deepaiDistro || 'ubuntu').trim() || 'ubuntu';
   const rootfs = configuredRootfs
     ? path.resolve(expandHome(configuredRootfs))
-    : (prefix ? path.join(prefix, 'var', 'lib', 'proot-distro', 'installed-rootfs', distro) : '');
+    : (prefix ? resolveProotRootfs(prefix, distro) : '');
   const distroHome = `/${String(config.deepaiHome || '/root').replace(/^\/+|\/+$/g, '') || 'root'}`;
   const homeRel = distroHome.replace(/^\/+/, '');
   const workspace = `/${String(config.deepaiWorkspace || '/root/HarborChats').replace(/^\/+|\/+$/g, '') || 'root/HarborChats'}`;
@@ -1248,7 +1259,7 @@ async function cmdDoctor(args, configOverride, options = {}) {
 async function cmdDeepAi(args) {
   const config = loadConfig();
   const sub = String(args._[1] || 'status').toLowerCase();
-  const layout = deepAiLayout(config);
+  let layout = deepAiLayout(config);
 
   if (sub === 'status') {
     const status = await deepAiProbe(config);
@@ -1300,6 +1311,7 @@ test -x "/opt/DeepAI Code/deepai-code"`;
       if (!deepAiInstalled(config)) throw new Error('DeepAI Code was installed, but its app file was not found.');
       log('DeepAI Code is installed.');
     }
+    layout = deepAiLayout(config);
     writeDeepAiServeScript(config, layout);
     saveConfig({ ...config, deepai: true });
     const status = await deepAiProbe(config);
