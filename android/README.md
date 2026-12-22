@@ -7,7 +7,9 @@ bundled ARM64 engine. Harbor listens only on `127.0.0.1:5573` on the phone.
 ## What the app does
 
 - Copies the Harbor server files (`server.mjs`, `*.mjs`, `collectors/`,
-  `public/`, `package.json`) into the app's private storage.
+  `public/`, `skills/harbor/`, `package.json`) into the app's private storage.
+  It also copies the Harbor skill scripts into `home/.agents/skills/harbor` so
+  the DeepAI helper and its saved state live in app storage.
 - Starts Node 26 inside the app process on `127.0.0.1:5573`. The engine comes
   from `io.github.fellow99:node-runtime:26.13.0` and the bridge from
   `io.github.fellow99:node-bridge:0.2.0` (Maven Central). Both are
@@ -31,6 +33,26 @@ The phone is not Windows, so the server turns these off by itself:
 The app also sets `HARBOR_DEPS_AUTO_INSTALL=0` and `HARBOR_MCP_AUTO_INSTALL=0`.
 The app does not install the Freebuff CLI, DeepAI Code or the MCP bridge.
 Windows-only panels stay empty or show that they are unavailable.
+
+## DeepAI on Termux (optional)
+
+DeepAI Code has no Android app, but it has an official Linux ARM64 app. The
+Termux helper can install it in proot Ubuntu and run its headless server on
+`127.0.0.1:3773` (loopback only). While the helper runs, it refreshes a local
+MCP token for Harbor and syncs DeepAI chat state, models, and the pairing link
+to Harbor through new loopback routes with the bridge token:
+
+- `POST /api/termux/deepai/sync` stores the runtime address, sign-in state,
+  model catalog, pairing link, and a compressed SQLite snapshot in app storage.
+- `POST /api/termux/deepai/folder` lets Harbor's DeepAI helper create a chat
+  folder inside the proot workspace.
+
+Harbor's existing DeepAI **Chat**, **+ Agents**, and **Live agents** code then
+works from the synced state. **Settings → Termux bridge** shows DeepAI status
+and an **Open DeepAI sign-in** button when you need to sign in. Steps and limits
+are in [`../termux/README.md`](../termux/README.md). This needs an ARM64 phone,
+Termux with `proot-distro`, Wi-Fi for the first install, and about 3 GB of free
+storage.
 
 ## Freebuff on Termux (optional)
 
@@ -109,6 +131,10 @@ If a start fails, the app shows the Node error and log lines and has a
 - The Termux bridge needs Termux, `tmux`, Node 20+ and a working Freebuff CLI
   in Termux. It runs one Freebuff task at a time. The official Freebuff npm
   package has no Android support yet; use the community Termux build.
+- DeepAI on the phone is not an Android app: it runs the official Linux ARM64
+  DeepAI Code server inside proot Ubuntu in Termux. It needs about 3 GB of free
+  storage for the install and a DeepAI account. The helper must run for DeepAI
+  to work in Harbor.
 - The Node engine is built without ICU. `toLocaleString` uses the default
   number format, and `Intl` is not available on the server side.
 

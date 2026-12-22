@@ -64,6 +64,55 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function readJson(file, fallback = null) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
+
+const REMOTE_CONFIG_FILE = path.join(process.env.HARBOR_DATA_DIR || path.join(process.cwd(), 'data'), 'termux-deepai.json');
+const BRIDGE_STATE_FILE = process.env.HARBOR_TERMUX_BRIDGE || path.join(process.env.HARBOR_DATA_DIR || path.join(process.cwd(), 'data'), 'termux-bridge.json');
+
+function readRemoteConfig() {
+  const parsed = readJson(REMOTE_CONFIG_FILE, null);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.enabled === false) return null;
+  const remoteRoot = typeof parsed.remoteRoot === 'string' ? parsed.remoteRoot.trim() : '';
+  const localRoot = typeof parsed.localRoot === 'string' ? parsed.localRoot.trim() : '';
+  if (!remoteRoot.startsWith('/') || !localRoot) return null;
+  return { remoteRoot, localRoot };
+}
+
+function readBridgeToken() {
+  const state = readJson(BRIDGE_STATE_FILE, null);
+  return state && typeof state.token === 'string' && /^[a-f0-9]{64}$/.test(state.token) ? state.token : '';
+}
+
+async function prepareRemoteCwd(cwd) {
+  const remote = readRemoteConfig();
+  if (!remote) return null;
+  const localRoot = path.resolve(remote.localRoot);
+  const resolved = path.resolve(cwd);
+  const rel = path.relative(localRoot, resolved);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('DeepAI on Termux can only use chat folders under HarborChats.');
+  }
+  const mapped = path.posix.join(remote.remoteRoot.replace(/\\/g, '/').replace(/\/+$/, ''), rel.split(path.sep).join('/'));
+  const base = `http://127.0.0.1:${Number(process.env.HARBOR_PORT) || 5573}`;
+  const token = readBridgeToken();
+  if (!token) throw new Error('The Termux bridge token was not found. Start the Termux helper from Harbor Settings again.');
+  let response;
+  try {
+    response = await fetch(base + '/api/termux/deepai/folder', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-harbor-bridge-token': token },
+      body: JSON.stringify({ path: mapped }),
+      signal: AbortSignal.timeout(45000),
+    });
+  } catch (err) {
+    throw new Error('The Termux helper did not answer the folder request. Keep Harbor and Termux open, then try again.');
+  }
+  let parsed = null;
+  try { parsed = await response.json(); } catch { parsed = null; }
+  if (!response.ok || !parsed || parsed.ok !== true) {
+    throw new Error((parsed && parsed.error) || `The Termux helper could not prepare the DeepAI folder (HTTP ${response.status}).`);
+  }
+  return mapped;
+}
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
@@ -150,6 +199,9 @@ function findApp() {
   } else if (process.platform === 'darwin') {
     candidates.push('/Applications/DeepAI Code.app/Contents/MacOS/DeepAI Code');
     candidates.push(path.join(HOME, 'Applications', 'DeepAI Code.app', 'Contents', 'MacOS', 'DeepAI Code'));
+  } else {
+    candidates.push(path.join(HOME, '.local', 'bin', 'deepai-code'));
+    candidates.push('/opt/DeepAI Code/deepai-code');
   }
   for (const c of candidates) {
     try { if (c && fs.existsSync(c) && fs.statSync(c).isFile()) return c; } catch {}
@@ -163,7 +215,8 @@ function runDeepaiCli(args) {
   const resources = process.platform === 'darwin'
     ? path.join(path.dirname(appExe), '..', 'Resources')
     : path.join(path.dirname(appExe), 'resources');
-  const binMjs = path.join(resources, 'server.asar', 'apps', 'server', 'dist', 'bin.mjs');
+  const archive = process.platform === 'linux' ? 'app.asar' : 'server.asar';
+  const binMjs = path.join(resources, archive, 'apps', 'server', 'dist', 'bin.mjs');
   const r = spawnSync(appExe, [binMjs, ...args], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', T3CODE_HOME: DEEPAI_HOME, T3CODE_CLI_PATH: DEEPAI_CMD },
     encoding: 'utf8',
@@ -203,6 +256,9 @@ async function ensureServer() {
   let env = base && await probeServer(base);
   if (env) return { base, env };
   const appExe = findApp();
+  if (!appExe && readRemoteConfig()) {
+    throw new Error('DeepAI Code on Termux is not running. Start the Termux bridge helper in Termux, then try again.');
+  }
   if (appExe) {
     try { spawn(appExe, [], { detached: true, stdio: 'ignore' }).unref(); } catch {}
   }
@@ -565,8 +621,10 @@ async function launchThread(opts) {
   const prompt = opts.prompt;
   if (!prompt || !String(prompt).trim()) throw new Error('Missing --prompt "<task>".');
   const modelSelection = buildModelSelection(opts.model, opts.effort);
-  const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
-  if (!opts.scratch) {
+  const originalCwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+  const remoteCwd = !opts.scratch ? await prepareRemoteCwd(originalCwd) : null;
+  const cwd = remoteCwd || originalCwd;
+  if (!opts.scratch && !remoteCwd) {
     let stat = null;
     try { stat = fs.statSync(cwd); } catch {}
     if (!stat || !stat.isDirectory()) throw new Error('--cwd is not an existing folder: ' + cwd);
@@ -674,8 +732,10 @@ async function statusInfo() {
 async function spawnBatch(opts = {}) {
   const tasks = normalizeTasks(opts.tasks);
   const modelSelection = buildModelSelection(opts.model, opts.effort);
-  const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
-  if (!opts.scratch) {
+  const originalCwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+  const remoteCwd = !opts.scratch ? await prepareRemoteCwd(originalCwd) : null;
+  const cwd = remoteCwd || originalCwd;
+  if (!opts.scratch && !remoteCwd) {
     let stat = null;
     try { stat = fs.statSync(cwd); } catch {}
     if (!stat || !stat.isDirectory()) throw new Error('--cwd is not an existing folder: ' + cwd);

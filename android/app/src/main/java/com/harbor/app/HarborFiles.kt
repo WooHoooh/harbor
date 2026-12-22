@@ -33,6 +33,7 @@ object HarborFiles {
         target.deleteRecursively()
         target.mkdirs()
         copyAssetDir(app, "harbor", target)
+        syncSkillAssets(app, target)
         marker.writeText(stamp)
         return target
     }
@@ -65,6 +66,28 @@ object HarborFiles {
     @Suppress("DEPRECATION")
     private fun versionCode(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
+    /** Copy the bundled Harbor agent skill into HOME without erasing saved state. */
+    private fun syncSkillAssets(context: Context, appTarget: File) {
+        val source = File(appTarget, "skills/harbor")
+        if (!source.isDirectory) return
+        val out = File(homeDir(context), ".agents/skills/harbor")
+        copyMissingFiles(source, out)
+    }
+
+    private fun copyMissingFiles(source: File, out: File) {
+        val children = source.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory) {
+                copyMissingFiles(child, File(out, child.name))
+            } else {
+                val dest = File(out, child.name)
+                if (dest.isFile && dest.length() == child.length() && dest.lastModified() >= child.lastModified()) continue
+                dest.parentFile?.mkdirs()
+                child.copyTo(dest, overwrite = true)
+            }
+        }
+    }
 
     private fun copyAssetDir(context: Context, assetPath: String, out: File) {
         val children = context.assets.list(assetPath)

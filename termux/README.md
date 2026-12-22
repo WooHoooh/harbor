@@ -1,4 +1,4 @@
-# Harbor Termux bridge (Freebuff on Android)
+# Harbor Termux bridge (Freebuff and DeepAI on Android)
 
 Harbor on Android runs Harbor's server inside the Harbor app. Freebuff CLI is a
 terminal app. This bridge connects them:
@@ -9,6 +9,10 @@ terminal app. This bridge connects them:
   chat files for the result, and reports status to Harbor.
 - Harbor shows each task in **Live agents** and lets you start a task from the
   **+ Agents** dialog (Freebuff → **Run on Termux**).
+- The same helper can install and run the official **DeepAI Code** Linux ARM64
+  app inside proot Ubuntu. It starts DeepAI's headless server on
+  `127.0.0.1:3773`, keeps the sign-in token fresh, and syncs DeepAI chats to
+  Harbor so DeepAI works in **Chat** and **+ Agents** on the phone.
 
 The connection is loopback only and uses a random bridge token from Harbor
 Settings. Nothing opens to the network. Harbor's PIN login is not changed.
@@ -21,7 +25,7 @@ Settings. Nothing opens to the network. Harbor's PIN login is not changed.
 
    ```sh
    pkg update && pkg upgrade -y
-   pkg install -y nodejs tmux curl
+   pkg install -y nodejs tmux curl proot-distro
    ```
 
 3. Keep the phone from stopping Termux in the background:
@@ -61,17 +65,20 @@ community work, not official Freebuff support. Only ARM64 phones work, and
    are already set up:
 
    ```sh
-   pkg install -y nodejs tmux curl
+   pkg install -y nodejs tmux curl proot-distro
    npm install -g @mbanucu/freebuff
    freebuff login
    curl -fsSL https://raw.githubusercontent.com/WooHoooh/harbor/main/termux/harbor-termux-bridge.mjs -o ~/harbor-termux-bridge.mjs
    node ~/harbor-termux-bridge.mjs setup --token <YOUR_TOKEN>
+   node ~/harbor-termux-bridge.mjs deepai install
    termux-wake-lock
    node ~/harbor-termux-bridge.mjs run
    ```
 
    `freebuff login` waits for a browser sign-in. Finish it, press Enter to return
-   to Termux, and let the rest of the commands run.
+   to Termux, and let the rest of the commands run. `deepai install` is optional
+   if you only want Freebuff; skip that line to save storage. It downloads about
+   470 MB and can take several minutes on Wi-Fi.
 
 5. `setup` saves the config in `~/.config/harbor-termux-bridge.json` and checks
    node, tmux, Freebuff, and Harbor. The first `doctor` check can warn that
@@ -101,6 +108,82 @@ Harbor Settings → Termux bridge shows the last result and any error.
 Freebuff runs one task at a time. Wait for the current task to finish before
 you start the next one.
 
+## 5. DeepAI Code on the phone (optional)
+
+DeepAI Code has no Android app. It does have an official Linux ARM64 build.
+The helper installs that build inside **proot Ubuntu** in Termux, with no root
+and no PC:
+
+1. In Termux, install DeepAI (the setup commands above already include it):
+
+   ```sh
+   node ~/harbor-termux-bridge.mjs deepai install
+   ```
+
+   This uses `proot-distro` to install Ubuntu, then installs the official
+   DeepAI Code `.deb` from `https://deepai.org/download/deepai-code/linux-arm64-deb`.
+   Use Wi-Fi and keep about 3 GB of free storage. The download is about 470 MB
+   and the installed app is about 1.1 GB.
+
+2. Start the helper (or let it run). It starts DeepAI's headless server on
+   `127.0.0.1:3773` inside proot and wakes it again after a reboot:
+
+   ```sh
+   termux-wake-lock
+   node ~/harbor-termux-bridge.mjs run
+   ```
+
+   You can also start it by hand:
+
+   ```sh
+   node ~/harbor-termux-bridge.mjs deepai start
+   ```
+
+3. In Harbor, open **Settings → Termux bridge**. When the **DeepAI sign-in**
+   button shows, tap **Open DeepAI sign-in**. Sign in to your DeepAI account in
+   the phone browser, then return to Harbor. Wait a few seconds until
+   **DeepAI account** says **Signed in**.
+
+   If the link has expired, run `node ~/harbor-termux-bridge.mjs deepai stop`,
+   then `deepai start`. Copy the new pairing link from the output, or refresh
+   Harbor Settings.
+
+4. Use DeepAI in Harbor:
+   - **Chat**: choose **DeepAI** and a model, then write a message.
+   - **+ Agents → DeepAI**: set the goal and agent count, then run. Harbor
+     creates a chat folder under `HarborChats`, and the helper makes the same
+     folder under `/root/HarborChats` inside proot.
+   - **Live agents** and chat history read the DeepAI state that the helper
+     syncs every few seconds while it runs.
+
+Check or control the server:
+
+```sh
+node ~/harbor-termux-bridge.mjs deepai status
+node ~/harbor-termux-bridge.mjs deepai start
+node ~/harbor-termux-bridge.mjs deepai stop
+node ~/harbor-termux-bridge.mjs deepai pair
+```
+
+How it works: the helper starts the real DeepAI Code app as a headless server
+with `ELECTRON_RUN_AS_NODE=1`, mints a local MCP token from DeepAI's pairing
+CLI, and sends the token, model list, runtime address, and a compressed SQLite
+copy of DeepAI's state to Harbor over loopback with the bridge token. Harbor
+never gets your DeepAI password. Your DeepAI account stays signed in inside
+proot.
+
+Limits for DeepAI on the phone:
+
+- ARM64 phones only, with proot Ubuntu. A 32-bit phone will not work.
+- Needs Termux and the helper running for DeepAI to work in Harbor. If the
+  helper stops, DeepAI chats stop working until you start it again.
+- The helper restarts the DeepAI server when the port stops answering. The
+  server is loopback only on the phone (`127.0.0.1:3773`).
+- DeepAI's download is large and the first start can be slow on a phone. Expect
+  higher battery use while an agent works.
+- DeepAI's own terms allow its app and server to talk to DeepAI only as the
+  real DeepAI Code app. Harbor does not call DeepAI cloud APIs directly.
+
 ## Daily use
 
 - Start the Harbor app first, then run in Termux:
@@ -109,6 +192,9 @@ you start the next one.
   termux-wake-lock
   node ~/harbor-termux-bridge.mjs run
   ```
+
+  When DeepAI is installed, this one command also starts its server and keeps
+  the DeepAI token and chat state in sync.
 
 - Check the setup at any time:
 
@@ -123,6 +209,10 @@ you start the next one.
 - Task files and Freebuff chat history stay in Termux: folders under
   `~/HarborChats`, chats under `~/.config/manicode/projects`. Harbor shows
   status and the last output only; the chat itself stays in Termux.
+- DeepAI chat files stay in proot under `/root/HarborChats` (on the phone:
+  `$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu/root/HarborChats`).
+  DeepAI's own state stays in proot under `/root/.deepai-code`. Harbor keeps a
+  synced copy in app storage so Chat and Agents can read and control it.
 
 ## Limits
 
@@ -135,3 +225,6 @@ you start the next one.
   Enter). A big Freebuff UI change can break this; run `doctor` and check the
   Termux screen if a task fails.
 - Windows-only Harbor features stay off on Android.
+- DeepAI Code on Termux needs about 3 GB of free storage during install, an
+  ARM64 phone, and a DeepAI account. The first install downloads Ubuntu and the
+  DeepAI app, so use Wi-Fi.

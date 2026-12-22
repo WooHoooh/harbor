@@ -8924,11 +8924,12 @@
   function termuxSetupCommands(token) {
     const value = textValue(token);
     return [
-      "pkg install -y nodejs tmux curl",
+      "pkg install -y nodejs tmux curl proot-distro",
       "npm install -g @mbanucu/freebuff",
       "freebuff login",
       "curl -fsSL " + TERMUX_SETUP_SCRIPT_URL + " -o ~/harbor-termux-bridge.mjs",
       "node ~/harbor-termux-bridge.mjs setup --token " + (value || "<TOKEN>"),
+      "node ~/harbor-termux-bridge.mjs deepai install",
       "termux-wake-lock",
       "node ~/harbor-termux-bridge.mjs run"
     ].join("\n");
@@ -8963,6 +8964,12 @@
     if (helper) {
       addRow("Freebuff CLI", textValue(helper.freebuffVersion) ? "v" + textValue(helper.freebuffVersion) : "version not reported", Boolean(helper.freebuffVersion));
       if (textValue(helper.root)) addRow("Task root", textValue(helper.root), true);
+    }
+    const deepai = isRecord(data.deepai) ? data.deepai : null;
+    if (deepai) {
+      addRow("DeepAI Code", deepai.running ? ("Running" + (textValue(deepai.version) ? " · v" + textValue(deepai.version) : "")) : "Not running", Boolean(deepai.running));
+      if (deepai.running) addRow("DeepAI account", deepai.authenticated ? "Signed in" : "Sign in needed", Boolean(deepai.authenticated));
+      if (textValue(deepai.error)) addRow("DeepAI note", textValue(deepai.error), false);
     }
     if (isRecord(data.activeTask)) {
       addRow("Active task", (textValue(data.activeTask.title) || "Freebuff task") + " · " + (textValue(data.activeTask.status) || "running"), true);
@@ -9003,6 +9010,21 @@
     commandsBlock.appendChild(el("pre", "termux-commands", termuxSetupCommands(data.token)));
     commandsBlock.appendChild(el("p", "setting-note", "The first commands install the Freebuff CLI for Termux (community build). Steps and limits: termux/README.md in the Harbor repository."));
     body.appendChild(commandsBlock);
+
+    if (deepai && deepai.running && !deepai.authenticated) {
+      const signInUrl = safeExternalUrl(textValue(deepai.pairingUrl));
+      if (signInUrl) {
+        const signInBlock = el("div", "termux-deepai-block");
+        signInBlock.appendChild(el("p", "setting-label", "DeepAI sign-in"));
+        signInBlock.appendChild(el("p", "setting-note", "Open the link, sign in to your DeepAI account in the browser, then return to Harbor. Keep Termux open while the helper runs."));
+        const signInLink = el("a", "btn btn-sm", "Open DeepAI sign-in");
+        signInLink.href = signInUrl;
+        signInLink.target = "_blank";
+        signInLink.rel = "noopener noreferrer";
+        signInBlock.appendChild(signInLink);
+        body.appendChild(signInBlock);
+      }
+    }
 
     const actions = el("div", "dependencies-actions termux-actions");
     const refresh = el("button", "btn btn-sm", state.loading ? "Refreshing\u2026" : "Refresh");

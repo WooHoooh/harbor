@@ -11,7 +11,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { termuxBridgePath } from './paths.mjs';
+import { gunzipSync } from 'node:zlib';
+import {
+  chatsRootPath,
+  deepaiAuthPath,
+  deepaiDbPath,
+  deepaiRuntimePath,
+  harborDataDir,
+  termuxBridgePath,
+} from './paths.mjs';
 
 const BRIDGE_VERSION = 1;
 const HELPER_ONLINE_MS = 45_000; // helper long-polls up to 25 s; this leaves room for retries
@@ -21,9 +29,13 @@ const MAX_TASKS = 20;
 const MAX_PROMPT_CHARS = 8000;
 const MAX_OUTPUT_CHARS = 8000;
 const MAX_PANE_CHARS = 2000;
+const MAX_DEEPAI_DB_BYTES = 64 * 1024 * 1024;
+const DEEPAI_FOLDER_TIMEOUT_MS = 30_000;
 const ACTIVE_STATUSES = new Set(['queued', 'starting', 'running']);
 const TASK_STATUSES = new Set(['queued', 'starting', 'running', 'done', 'failed']);
 const waiters = new Set();
+const deepAiPendingFolders = new Set();
+const deepAiFolderWaiters = new Map();
 
 function cleanText(value, max = 300) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -47,8 +59,59 @@ function safeConversationId(value) {
   return /^[A-Za-z0-9._:-]{1,120}$/.test(text) && !text.includes('..') ? text : '';
 }
 
+function safeRemoteFolder(value) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw || raw.length > 300 || /[\u0000-\u001f\\]/.test(raw)) return '';
+  const normalized = path.posix.normalize(raw);
+  if (!normalized.startsWith('/') || normalized === '/' || normalized.startsWith('/../') || normalized.endsWith('/..')) return '';
+  return normalized.replace(/\/+$/, '');
+}
+
+function deepAiRemoteConfigPath() {
+  return path.join(harborDataDir(), 'termux-deepai.json');
+}
+
+function readDeepAiRemoteConfig() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(deepAiRemoteConfigPath(), 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const remoteRoot = safeRemoteFolder(parsed.remoteRoot);
+    if (!remoteRoot) return null;
+    return { remoteRoot, localRoot: cleanText(parsed.localRoot, 400) || null, updatedAt: cleanText(parsed.updatedAt, 40) || null };
+  } catch {
+    return null;
+  }
+}
+
+function writeFileAtomic(file, data, mode = 0o600) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
+  fs.writeFileSync(tmp, data, { mode });
+  try { fs.chmodSync(tmp, mode); } catch { /* best effort */ }
+  fs.renameSync(tmp, file);
+  try { fs.chmodSync(file, mode); } catch { /* best effort */ }
+}
+
+function normalizeDeepAi(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const syncedMs = Date.parse(String(raw.syncedAt || ''));
+  const workspaceRoot = safeRemoteFolder(raw.workspaceRoot);
+  return {
+    syncedAt: isoFromMs(syncedMs) || isoNow(),
+    running: raw.running === true,
+    authenticated: raw.authenticated === true,
+    origin: cleanText(raw.origin, 200) || null,
+    version: cleanText(raw.version, 40) || null,
+    pairingUrl: cleanText(raw.pairingUrl, 400) || null,
+    workspaceRoot: workspaceRoot || null,
+    error: cleanText(raw.error, 300) || null,
+    dbSha: cleanText(raw.dbSha, 64) || null,
+    dbBytes: Number.isInteger(raw.dbBytes) && raw.dbBytes >= 0 ? raw.dbBytes : null,
+  };
+}
+
 function emptyState() {
-  return { version: BRIDGE_VERSION, token: '', createdAt: isoNow(), helper: null, tasks: [] };
+  return { version: BRIDGE_VERSION, token: '', createdAt: isoNow(), helper: null, tasks: [], deepai: null };
 }
 
 function normalizeHelper(raw) {
@@ -62,6 +125,9 @@ function normalizeHelper(raw) {
     root: cleanText(raw.root, 300) || null,
     tmux: cleanText(raw.tmux, 40) || null,
     platform: cleanText(raw.platform, 40) || null,
+    deepaiVersion: cleanText(raw.deepaiVersion, 40) || null,
+    deepaiRunning: raw.deepaiRunning === true,
+    deepaiAuthenticated: raw.deepaiAuthenticated === true,
   };
 }
 
@@ -100,6 +166,7 @@ function normalizeState(raw) {
   if (typeof raw.token === 'string' && /^[a-f0-9]{64}$/.test(raw.token)) base.token = raw.token;
   base.helper = normalizeHelper(raw.helper);
   base.tasks = Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask).filter(Boolean).slice(-MAX_TASKS) : [];
+  base.deepai = normalizeDeepAi(raw.deepai);
   return base;
 }
 
@@ -146,6 +213,9 @@ function touchHelper(state, info, now = Date.now()) {
     root: cleanText(base.root, 300) || prev.root || null,
     tmux: cleanText(base.tmux, 40) || prev.tmux || null,
     platform: cleanText(base.platform, 40) || prev.platform || null,
+    deepaiVersion: cleanText(base.deepaiVersion, 40) || prev.deepaiVersion || null,
+    deepaiRunning: base.deepaiRunning === true,
+    deepaiAuthenticated: base.deepaiAuthenticated === true,
   };
   return state.helper;
 }
@@ -246,9 +316,185 @@ export function termuxBridgeStatus(options = {}) {
     helper: state.helper ? { ...state.helper, connected } : null,
     activeTask: active ? taskSummary(active, true) : null,
     recentTasks: tasks.slice(0, 8).map((task) => taskSummary(task)),
+    deepai: state.deepai ? { ...state.deepai, pendingFolders: deepAiPendingFolders.size } : null,
   };
   if (options.includeToken === true) status.token = state.token;
   return status;
+}
+
+export function applyTermuxDeepAiSync(input = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('DeepAI sync data is required.');
+  }
+  const state = loadState();
+  const now = isoNow();
+  let runtime = null;
+  const running = input.running === true;
+  const origin = cleanText(input.origin, 200).replace(/\/+$/, '');
+  if (running && origin) {
+    try {
+      const url = new URL(origin);
+      if ((url.protocol === 'http:' || url.protocol === 'https:')
+        && ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(url.hostname)) {
+        runtime = {
+          origin,
+          host: url.hostname,
+          port: Number(url.port) || (url.protocol === 'https:' ? 443 : 80),
+        };
+      }
+    } catch {
+      runtime = null;
+    }
+  }
+
+  if (runtime) {
+    const source = input.runtime && typeof input.runtime === 'object' && !Array.isArray(input.runtime) ? input.runtime : {};
+    const runtimeOut = {
+      version: Number.isInteger(source.version) ? source.version : 1,
+      pid: Number.isInteger(source.pid) ? source.pid : undefined,
+      host: cleanText(source.host, 80) || runtime.host,
+      port: Number(source.port) > 0 ? Number(source.port) : runtime.port,
+      origin: runtime.origin,
+      startedAt: cleanText(source.startedAt, 40) || undefined,
+    };
+    writeFileAtomic(deepaiRuntimePath(), `${JSON.stringify(runtimeOut, null, 2)}\n`, 0o600);
+  } else {
+    try { fs.rmSync(deepaiRuntimePath(), { force: true }); } catch { /* best effort */ }
+  }
+
+  let authSaved = false;
+  if (runtime && input.auth && typeof input.auth === 'object' && !Array.isArray(input.auth)) {
+    const token = typeof input.auth.token === 'string' ? input.auth.token.trim() : '';
+    const authBase = cleanText(input.auth.base, 200).replace(/\/+$/, '');
+    const expiresAt = Number(input.auth.expiresAt);
+    if (token && token.length <= 8000
+      && (!authBase || authBase === runtime.origin)
+      && Number.isFinite(expiresAt) && expiresAt > Date.now() + 30_000) {
+      const authOut = { base: runtime.origin, token, expiresAt, savedAt: now };
+      const scope = cleanText(input.auth.scope, 200);
+      if (scope) authOut.scope = scope;
+      writeFileAtomic(deepaiAuthPath(), `${JSON.stringify(authOut, null, 2)}\n`, 0o600);
+      authSaved = true;
+    }
+  }
+
+  if (runtime && input.models && typeof input.models === 'object' && !Array.isArray(input.models)) {
+    try {
+      const modelsJson = JSON.stringify(input.models);
+      if (modelsJson.length <= 2 * 1024 * 1024) {
+        const modelsFile = path.join(path.dirname(deepaiDbPath()), 'deepai', 'pi', 'deepai', 'models.json');
+        writeFileAtomic(modelsFile, `${modelsJson}\n`, 0o600);
+      }
+    } catch { /* catalog falls back to built-in models */ }
+  }
+
+  let dbSha = state.deepai && state.deepai.dbSha ? state.deepai.dbSha : null;
+  let dbBytes = state.deepai && Number.isInteger(state.deepai.dbBytes) ? state.deepai.dbBytes : null;
+  if (runtime && input.db && typeof input.db === 'object' && !Array.isArray(input.db)) {
+    const base64 = typeof input.db.base64 === 'string' ? input.db.base64 : '';
+    const wantedSha = cleanText(input.db.sha256, 64).toLowerCase();
+    if (base64 && base64.length <= 16 * 1024 * 1024) {
+      try {
+        let data = Buffer.from(base64, 'base64');
+        if (String(input.db.encoding || '').toLowerCase() === 'gzip') data = gunzipSync(data);
+        if (data.length > 0 && data.length <= MAX_DEEPAI_DB_BYTES && data.subarray(0, 16).toString('latin1') === 'SQLite format 3\u0000') {
+          const actualSha = createHash('sha256').update(data).digest('hex');
+          if (!wantedSha || wantedSha === actualSha) {
+            const dbFile = deepaiDbPath();
+            if (!(state.deepai && state.deepai.dbSha === actualSha && fs.existsSync(dbFile))) {
+              writeFileAtomic(dbFile, data, 0o600);
+              for (const suffix of ['-wal', '-shm']) {
+                try { fs.rmSync(dbFile + suffix, { force: true }); } catch { /* best effort */ }
+              }
+            }
+            dbSha = actualSha;
+            dbBytes = data.length;
+          }
+        }
+      } catch { /* keep the previous snapshot */ }
+    }
+  }
+
+  const workspaceRoot = safeRemoteFolder(input.workspaceRoot);
+  if (runtime && workspaceRoot) {
+    writeFileAtomic(deepAiRemoteConfigPath(), `${JSON.stringify({
+      enabled: true,
+      remoteRoot: workspaceRoot,
+      localRoot: chatsRootPath().replace(/\\/g, '/'),
+      updatedAt: now,
+    }, null, 2)}\n`, 0o600);
+  }
+
+  const done = Array.isArray(input.foldersDone)
+    ? input.foldersDone.map(safeRemoteFolder).filter(Boolean)
+    : [];
+  for (const folder of done) {
+    deepAiPendingFolders.delete(folder);
+    const pending = deepAiFolderWaiters.get(folder);
+    if (!pending) continue;
+    deepAiFolderWaiters.delete(folder);
+    for (const waiter of pending) {
+      clearTimeout(waiter.timer);
+      waiter.resolve();
+    }
+  }
+
+  state.deepai = normalizeDeepAi({
+    syncedAt: now,
+    running: Boolean(runtime),
+    authenticated: input.authenticated === true,
+    origin: runtime ? runtime.origin : null,
+    version: input.version,
+    pairingUrl: input.pairingUrl,
+    workspaceRoot,
+    error: input.error,
+    dbSha,
+    dbBytes,
+  });
+  writeState(state);
+  return {
+    ok: true,
+    serverTime: now,
+    authSaved,
+    dbStored: Boolean(dbSha),
+    pendingFolders: Array.from(deepAiPendingFolders),
+  };
+}
+
+export function requestTermuxDeepAiFolder(folderPath) {
+  const folder = safeRemoteFolder(folderPath);
+  if (!folder) throw new Error('Invalid DeepAI folder path.');
+  const state = loadState();
+  if (!helperConnected(state)) {
+    throw new Error('The Termux helper is not connected. Start the helper in Termux, then try again.');
+  }
+  if (!state.deepai || state.deepai.running !== true) {
+    throw new Error('DeepAI on Termux is not running. Start the Termux bridge helper, then try again.');
+  }
+  const remote = readDeepAiRemoteConfig();
+  if (!remote || !remote.remoteRoot || !(folder === remote.remoteRoot || folder.startsWith(`${remote.remoteRoot}/`))) {
+    throw new Error('DeepAI folder is outside the Termux workspace.');
+  }
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, reject, timer: null };
+    const list = deepAiFolderWaiters.get(folder) || [];
+    list.push(waiter);
+    deepAiFolderWaiters.set(folder, list);
+    deepAiPendingFolders.add(folder);
+    waiter.timer = setTimeout(() => {
+      const current = deepAiFolderWaiters.get(folder);
+      if (current) {
+        const next = current.filter((entry) => entry !== waiter);
+        if (next.length) deepAiFolderWaiters.set(folder, next);
+        else {
+          deepAiFolderWaiters.delete(folder);
+          deepAiPendingFolders.delete(folder);
+        }
+      }
+      reject(new Error('DeepAI folder was not ready in Termux in time.'));
+    }, DEEPAI_FOLDER_TIMEOUT_MS);
+    waiter.timer.unref?.();
+  });
 }
 
 export function verifyTermuxToken(candidate) {

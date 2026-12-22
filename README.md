@@ -47,7 +47,8 @@ if this readme seems confusing, please go to https://prsevend.github.io/harbor/d
 - Android (ARM64 phones): an optional app in `android/` runs the server on the
   phone at `127.0.0.1:5573` with no PC. It uses a bundled Node 26 engine. It
   needs no Windows, root or Termux. Windows-only features stay off. An optional
-  Termux bridge lets you run Freebuff tasks from Harbor on the phone. See
+  Termux bridge lets you run Freebuff tasks and DeepAI Code from Harbor on the
+  phone. See
   [Android app](#android-app-arm64-phones), [`android/README.md`](android/README.md)
   and [`termux/README.md`](termux/README.md).
 - Bun is only needed for `ccusage` token totals. zstd or Node zstd support is
@@ -205,6 +206,15 @@ Active tasks show in **Live agents** with source **Termux bridge**. In **+ Agent
 **Termux bridge** section with the token and copyable setup commands. The
 bridge uses the same PIN login and opens nothing to the network. Setup steps
 are in [`termux/README.md`](termux/README.md).
+
+The same Termux bridge can also install DeepAI Code's official Linux ARM64 app
+inside proot Ubuntu and run its headless server on the phone (`127.0.0.1:3773`,
+loopback only). The helper keeps a local DeepAI sign-in token fresh and syncs
+DeepAI chats, models, and sign-in state to Harbor, so **Chat**, **+ Agents →
+DeepAI**, and **Live agents** work on the phone. In **Settings → Termux
+bridge**, tap **Open DeepAI sign-in** and sign in with your DeepAI account in
+the phone browser. This is optional and needs about 3 GB of free storage and an
+ARM64 phone. See [`termux/README.md`](termux/README.md).
 
 ### Access from a phone (LAN)
 

@@ -19,9 +19,10 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.0.0';
+const HELPER_VERSION = '1.1.0';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -107,6 +108,15 @@ function defaultConfig() {
     tmux: 'tmux',
     pollWaitMs: MAX_POLL_WAIT_MS,
     timeoutMs: DEFAULT_TASK_TIMEOUT_MS,
+    deepai: false,
+    deepaiDistro: 'ubuntu',
+    deepaiHome: '/root',
+    deepaiWorkspace: '/root/HarborChats',
+    deepaiPort: 3773,
+    deepaiProotDistro: 'proot-distro',
+    deepaiRootfs: '',
+    deepaiAutoStart: true,
+    deepaiSyncMs: 2000,
   };
 }
 
@@ -203,7 +213,7 @@ function runProcess(file, args, options = {}) {
     const started = Date.now();
     const child = spawnSync(file, args, {
       encoding: 'utf8',
-      timeout: options.timeoutMs || 15000,
+      timeout: options.timeoutMs === 0 ? 0 : (options.timeoutMs || 15000),
       maxBuffer: 8 * 1024 * 1024,
       windowsHide: true,
       input: options.input,
@@ -272,7 +282,405 @@ async function helperInfo(config, force = false) {
     root: expandHome(config.root),
     tmux: versions.tmuxVersion || null,
     platform: process.platform,
+    deepaiVersion: deepAiCache.status && deepAiCache.status.version ? deepAiCache.status.version : null,
+    deepaiRunning: Boolean(deepAiCache.status && deepAiCache.status.running),
+    deepaiAuthenticated: Boolean(deepAiCache.status && deepAiCache.status.authenticated),
   };
+}
+
+// ---------- DeepAI Code on Termux (official Linux ARM64 server, headless) ----------
+
+const DEEPAI_SESSION = 'harbor-deepai-server';
+const DEEPAI_MCP_SCOPES = ['orchestration:read', 'orchestration:operate', 'settings:write', 'source-control:write'];
+const deepAiCache = {
+  status: null,
+  auth: null,
+  dbSig: null,
+  syncBusy: false,
+  doneFolders: new Set(),
+  lastMissingPostAt: 0,
+};
+
+function deepAiLayout(config) {
+  const configuredRootfs = String(config.deepaiRootfs || '').trim();
+  const prefix = process.env.PREFIX || '';
+  const distro = String(config.deepaiDistro || 'ubuntu').trim() || 'ubuntu';
+  const rootfs = configuredRootfs
+    ? path.resolve(expandHome(configuredRootfs))
+    : (prefix ? path.join(prefix, 'var', 'lib', 'proot-distro', 'installed-rootfs', distro) : '');
+  const distroHome = `/${String(config.deepaiHome || '/root').replace(/^\/+|\/+$/g, '') || 'root'}`;
+  const homeRel = distroHome.replace(/^\/+/, '');
+  const workspace = `/${String(config.deepaiWorkspace || '/root/HarborChats').replace(/^\/+|\/+$/g, '') || 'root/HarborChats'}`;
+  const baseDir = path.join(rootfs, homeRel, '.deepai-code');
+  return {
+    rootfs,
+    distro,
+    distroHome,
+    homeRel,
+    workspace,
+    workspaceHost: path.join(rootfs, workspace.replace(/^\/+/, '')),
+    baseDir,
+    runtimeFile: path.join(baseDir, 'userdata', 'server-runtime.json'),
+    dbFile: path.join(baseDir, 'userdata', 'statev2.sqlite'),
+    modelsFile: path.join(baseDir, 'userdata', 'deepai', 'pi', 'deepai', 'models.json'),
+    accountFile: path.join(baseDir, 'userdata', 'secrets', 'deepai-account.bin'),
+    logFile: path.join(baseDir, 'serve.log'),
+    serveScript: path.join(rootfs, homeRel, '.harbor-deepai-serve.sh'),
+    appExe: '/opt/DeepAI Code/deepai-code',
+    binMjs: '/opt/DeepAI Code/resources/app.asar/apps/server/dist/bin.mjs',
+    port: Number(config.deepaiPort) > 0 ? Number(config.deepaiPort) : 3773,
+  };
+}
+
+function deepAiInstalled(config) {
+  const layout = deepAiLayout(config);
+  if (!layout.rootfs) return false;
+  try { return fs.statSync(path.join(layout.rootfs, 'opt', 'DeepAI Code', 'deepai-code')).isFile(); } catch { return false; }
+}
+
+function parseJsonLoose(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(text.slice(start, end + 1)); } catch { /* try line by line */ }
+  }
+  for (const line of text.split(/\r?\n/).reverse()) {
+    try { const parsed = JSON.parse(line.trim()); if (parsed && typeof parsed === 'object') return parsed; } catch { /* keep looking */ }
+  }
+  return null;
+}
+
+async function deepAiProbe(config) {
+  const layout = deepAiLayout(config);
+  const installed = deepAiInstalled(config);
+  const base = `http://127.0.0.1:${layout.port}`;
+  let env = null;
+  try {
+    const response = await fetch(`${base}/.well-known/t3/environment`, { signal: AbortSignal.timeout(2500) });
+    if (response.ok) env = await response.json();
+  } catch { env = null; }
+  const runtime = readJsonFile(layout.runtimeFile);
+  const runtimeOrigin = runtime && typeof runtime.origin === 'string' ? runtime.origin.replace(/\/+$/, '') : '';
+  let pairingUrl = '';
+  try {
+    const log = fs.readFileSync(layout.logFile, 'utf8');
+    const matches = Array.from(log.matchAll(/Pairing URL:\s*(\S+)/g));
+    if (matches.length) {
+      const candidate = matches[matches.length - 1][1];
+      try {
+        const url = new URL(candidate);
+        if (['127.0.0.1', 'localhost'].includes(url.hostname)) pairingUrl = candidate;
+      } catch { pairingUrl = ''; }
+    }
+  } catch { /* no log yet */ }
+  return {
+    installed,
+    running: Boolean(env),
+    origin: env ? (runtimeOrigin && runtimeOrigin.includes(String(layout.port)) ? runtimeOrigin : base) : null,
+    version: env && typeof env.serverVersion === 'string' ? env.serverVersion : null,
+    runtime: runtime && typeof runtime === 'object' && !Array.isArray(runtime) ? runtime : {},
+    authenticated: fs.existsSync(layout.accountFile),
+    pairingUrl,
+    workspace: layout.workspace,
+    error: null,
+  };
+}
+
+function writeDeepAiServeScript(config, layout) {
+  const innerHome = layout.distroHome;
+  const deepaiDir = `${innerHome}/.deepai-code`;
+  const script = `#!/bin/bash
+mkdir -p ${shellQuote(layout.workspace)} ${shellQuote(deepaiDir)}
+export ELECTRON_RUN_AS_NODE=1
+export T3CODE_HOME=${shellQuote(deepaiDir)}
+exec ${shellQuote(layout.appExe)} ${shellQuote(layout.binMjs)} serve --host 127.0.0.1 --port ${layout.port} --base-dir ${shellQuote(deepaiDir)} > ${shellQuote(`${deepaiDir}/serve.log`)} 2>&1
+`;
+  fs.mkdirSync(path.dirname(layout.serveScript), { recursive: true });
+  fs.mkdirSync(layout.workspaceHost, { recursive: true });
+  fs.mkdirSync(path.join(layout.rootfs, layout.homeRel, '.deepai-code'), { recursive: true });
+  fs.writeFileSync(layout.serveScript, script, { mode: 0o755 });
+  try { fs.chmodSync(layout.serveScript, 0o755); } catch { /* best effort */ }
+}
+
+async function ensureDeepAiServer(config) {
+  const layout = deepAiLayout(config);
+  const current = await deepAiProbe(config);
+  if (current.running) return current;
+  if (!current.installed) {
+    throw new Error('DeepAI Code is not installed in Termux. Run: node ~/harbor-termux-bridge.mjs deepai install');
+  }
+  const proot = resolveExecutable(config.deepaiProotDistro, 'proot-distro');
+  if (!proot) throw new Error('proot-distro was not found. Run in Termux: pkg install -y proot-distro');
+  const tmuxPath = resolveExecutable(config.tmux, 'tmux');
+  if (!tmuxPath) throw new Error('tmux was not found. Run in Termux: pkg install tmux');
+  tmuxBinary = tmuxPath;
+  writeDeepAiServeScript(config, layout);
+  try { await tmux(['kill-session', '-t', DEEPAI_SESSION], 5000); } catch { /* no old session */ }
+  const innerScript = `${layout.distroHome.replace(/\/+$/, '')}/.harbor-deepai-serve.sh`;
+  const command = `exec ${shellQuote(proot)} login ${shellQuote(layout.distro)} -- bash ${shellQuote(innerScript)}`;
+  const started = await tmux(['new-session', '-d', '-s', DEEPAI_SESSION, '-x', '160', '-y', '48', '-c', expandHome(config.root), command], 20000);
+  if (started.code !== 0) {
+    throw new Error(`Could not start DeepAI Code in tmux: ${cleanText(started.stderr || started.stdout, 200)}`);
+  }
+  const deadline = Date.now() + (Number(config.deepaiStartTimeoutMs) > 0 ? Number(config.deepaiStartTimeoutMs) : 60000);
+  while (Date.now() < deadline) {
+    await sleep(800);
+    const status = await deepAiProbe(config);
+    if (status.running) return status;
+  }
+  let logTail = '';
+  try { logTail = cleanText(fs.readFileSync(layout.logFile, 'utf8').slice(-400), 240); } catch { /* no log */ }
+  throw new Error(`DeepAI Code server did not start in time${logTail ? `: ${logTail}` : '.'}`);
+}
+
+async function mintDeepAiAuth(base, config) {
+  const layout = deepAiLayout(config);
+  const proot = resolveExecutable(config.deepaiProotDistro, 'proot-distro');
+  if (!proot) throw new Error('proot-distro was not found. Run in Termux: pkg install -y proot-distro');
+  const innerHome = layout.distroHome.replace(/\/+$/, '');
+  const innerCmd = `export ELECTRON_RUN_AS_NODE=1 T3CODE_HOME=${shellQuote(`${innerHome}/.deepai-code`)}; exec ${shellQuote(layout.appExe)} ${shellQuote(layout.binMjs)} auth pairing create --json --label harbor --ttl 10m --scope orchestration:read --scope orchestration:operate --scope settings:write --scope source-control:write`;
+  const cli = await runProcess(proot, ['login', layout.distro, '--', 'bash', '-lc', innerCmd], { timeoutMs: 60000 });
+  if (cli.code !== 0) {
+    throw new Error(`DeepAI Code pairing failed (exit ${cli.code}): ${cleanText(cli.stderr || cli.stdout, 180)}`);
+  }
+  const pairing = parseJsonLoose(cli.stdout);
+  if (!pairing || !pairing.credential) throw new Error('DeepAI Code pairing returned no credential.');
+
+  const redirectUri = 'http://127.0.0.1:53682/cb';
+  const resource = `${base}/mcp`;
+  const regRes = await fetch(`${base}/oauth/mcp/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Harbor',
+      redirect_uris: [redirectUri],
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const regText = await regRes.text();
+  if (regRes.status !== 201) throw new Error(`MCP client registration failed (${regRes.status}): ${cleanText(regText, 160)}`);
+  const clientId = JSON.parse(regText).client_id;
+
+  const verifier = cryptoRandom(32);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const state = cryptoRandom(16);
+  const authorization = {
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state,
+    resource,
+  };
+  const decRes = await fetch(`${base}/oauth/mcp/decision`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ authorization, decision: { _tag: 'pairing-code', access: 'full-access', code: pairing.credential } }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const decText = await decRes.text();
+  if (!decRes.ok) throw new Error(`MCP sign-in approval failed (${decRes.status}): ${cleanText(decText, 160)}`);
+  const redirectTo = new URL(JSON.parse(decText).redirectTo);
+  const code = redirectTo.searchParams.get('code');
+  if (!code) throw new Error('MCP sign-in was not approved: ' + (redirectTo.searchParams.get('error_description') || redirectTo.searchParams.get('error') || 'no code'));
+
+  const form = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    client_id: clientId,
+    code_verifier: verifier,
+    resource,
+  });
+  const tokRes = await fetch(`${base}/oauth/mcp/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: form.toString(),
+    signal: AbortSignal.timeout(15000),
+  });
+  const tokText = await tokRes.text();
+  if (!tokRes.ok) throw new Error(`MCP token exchange failed (${tokRes.status}): ${cleanText(tokText, 160)}`);
+  const tok = JSON.parse(tokText);
+  if (!tok.access_token) throw new Error('MCP token missing in response.');
+  return {
+    base,
+    token: tok.access_token,
+    expiresAt: Date.now() + Math.max(60, (tok.expires_in || 3600) - 120) * 1000,
+    scope: tok.scope || MCP_SCOPES_JOIN(),
+  };
+}
+
+function MCP_SCOPES_JOIN() {
+  return DEEPAI_MCP_SCOPES.join(' ');
+}
+
+function cryptoRandom(bytes) {
+  return randomBytes(bytes).toString('base64url');
+}
+
+async function takeDeepAiDbSnapshot(config, lastSig) {
+  const layout = deepAiLayout(config);
+  if (!fs.existsSync(layout.dbFile)) return null;
+  const dbStat = statSafe(layout.dbFile);
+  const walStat = statSafe(`${layout.dbFile}-wal`);
+  const sig = `${dbStat ? dbStat.mtimeMs : 0}:${dbStat ? dbStat.size : 0}:${walStat ? walStat.mtimeMs : 0}:${walStat ? walStat.size : 0}`;
+  if (lastSig && lastSig === sig) return { unchanged: true, sig };
+  const tmp = path.join(os.tmpdir(), `harbor-deepai-${process.pid}-${Date.now()}-${randomBytes(3).toString('hex')}.sqlite`);
+  try {
+    const sqlite = await import('node:sqlite');
+    const db = new sqlite.DatabaseSync(layout.dbFile);
+    try {
+      db.exec('PRAGMA busy_timeout = 3000');
+      db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    } finally {
+      db.close();
+    }
+    const raw = fs.readFileSync(tmp);
+    if (raw.length <= 16 || raw.subarray(0, 16).toString('latin1') !== 'SQLite format 3\u0000') {
+      throw new Error('DeepAI state snapshot is not a SQLite database.');
+    }
+    const gz = gzipSync(raw, { level: 6 });
+    return {
+      sig,
+      sha: createHash('sha256').update(raw).digest('hex'),
+      bytes: raw.length,
+      base64: gz.toString('base64'),
+      encoding: 'gzip',
+    };
+  } catch (error) {
+    debug('deepai db snapshot failed', error && error.message);
+    return null;
+  } finally {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+  }
+}
+
+function remoteToHostPath(layout, remotePath) {
+  const root = layout.workspace.replace(/\/+$/, '');
+  const normalized = path.posix.normalize(String(remotePath || '').trim()).replace(/\/+$/, '');
+  if (normalized !== root && !normalized.startsWith(`${root}/`)) return null;
+  const rel = normalized === root ? '' : normalized.slice(root.length + 1);
+  const parts = rel.split('/').filter(Boolean);
+  if (parts.includes('..')) return null;
+  return path.join(layout.workspaceHost, ...parts);
+}
+
+async function deepAiSyncOnce(config) {
+  if (deepAiCache.syncBusy) return;
+  deepAiCache.syncBusy = true;
+  try {
+    const layout = deepAiLayout(config);
+    const installed = deepAiInstalled(config);
+    if (!installed) {
+      if (Date.now() - deepAiCache.lastMissingPostAt < 15000) return;
+      deepAiCache.lastMissingPostAt = Date.now();
+      deepAiCache.status = {
+        installed: false,
+        running: false,
+        origin: null,
+        version: null,
+        runtime: {},
+        authenticated: false,
+        pairingUrl: '',
+        workspace: layout.workspace,
+        error: 'DeepAI Code is not installed in Termux. Run: node ~/harbor-termux-bridge.mjs deepai install',
+      };
+    } else {
+      let status = await deepAiProbe(config);
+      if (!status.running && config.deepaiAutoStart !== false) {
+        try {
+          status = await ensureDeepAiServer(config);
+        } catch (error) {
+          status.error = cleanText(error && error.message ? error.message : error, 300);
+        }
+      }
+      deepAiCache.status = status;
+    }
+    const status = deepAiCache.status;
+    const doneToSend = Array.from(deepAiCache.doneFolders);
+    let pendingDbSig = null;
+    const payload = {
+      running: status.running === true,
+      installed: status.installed === true,
+      origin: status.origin || undefined,
+      version: status.version || undefined,
+      pairingUrl: status.pairingUrl || undefined,
+      authenticated: status.authenticated === true,
+      workspaceRoot: layout.workspace,
+      runtime: status.runtime && Object.keys(status.runtime).length ? status.runtime : undefined,
+      error: status.error || undefined,
+    };
+    if (status.running && status.origin) {
+      const auth = deepAiCache.auth;
+      if (!auth || auth.base !== status.origin || Number(auth.expiresAt) < Date.now() + 15 * 60 * 1000) {
+        try {
+          deepAiCache.auth = await mintDeepAiAuth(status.origin, config);
+        } catch (error) {
+          const message = 'DeepAI sign-in token: ' + (error && error.message ? error.message : String(error));
+          payload.error = cleanText(`${payload.error ? `${payload.error} ` : ''}${message}`, 300);
+        }
+      }
+      if (deepAiCache.auth) {
+        payload.auth = {
+          base: deepAiCache.auth.base,
+          token: deepAiCache.auth.token,
+          expiresAt: deepAiCache.auth.expiresAt,
+          scope: deepAiCache.auth.scope || undefined,
+        };
+      }
+      try {
+        const models = JSON.parse(fs.readFileSync(layout.modelsFile, 'utf8'));
+        if (models && typeof models === 'object' && !Array.isArray(models)) payload.models = models;
+      } catch { /* optional model catalog */ }
+      const snap = await takeDeepAiDbSnapshot(config, deepAiCache.dbSig);
+      if (snap && !snap.unchanged) {
+        payload.db = { base64: snap.base64, encoding: snap.encoding, sha256: snap.sha, bytes: snap.bytes };
+        pendingDbSig = snap.sig;
+      }
+    }
+    if (doneToSend.length) payload.foldersDone = doneToSend;
+    const response = await harborRequest(config, '/api/termux/deepai/sync', { deepai: payload }, 25000);
+    if (!response.ok) {
+      debug('deepai sync rejected', response.status, response.body && response.body.error);
+      return;
+    }
+    if (pendingDbSig) deepAiCache.dbSig = pendingDbSig;
+    for (const folder of doneToSend) deepAiCache.doneFolders.delete(folder);
+    let created = 0;
+    const pending = Array.isArray(response.body && response.body.pendingFolders) ? response.body.pendingFolders : [];
+    for (const remotePath of pending) {
+      if (deepAiCache.doneFolders.has(remotePath)) continue;
+      const hostPath = remoteToHostPath(layout, remotePath);
+      if (!hostPath) continue;
+      try {
+        fs.mkdirSync(hostPath, { recursive: true });
+        deepAiCache.doneFolders.add(remotePath);
+        created += 1;
+      } catch (error) {
+        debug('deepai mkdir failed', hostPath, error && error.message);
+      }
+    }
+    if (created > 0) setTimeout(() => { deepAiSyncOnce(config).catch(() => {}); }, 150);
+  } catch (error) {
+    debug('deepai sync failed', error && error.message ? error.message : error);
+  } finally {
+    deepAiCache.syncBusy = false;
+  }
+}
+
+function startDeepAiSync(config) {
+  if (!config.deepai) return null;
+  const tick = () => { deepAiSyncOnce(config).catch(() => {}); };
+  tick();
+  const timer = setInterval(tick, Math.min(10000, Math.max(1000, Number(config.deepaiSyncMs) || 2000)));
+  timer.unref?.();
+  return timer;
 }
 
 function tmux(args, timeoutMs = 15000) {
@@ -788,6 +1196,14 @@ async function cmdDoctor(args, configOverride, options = {}) {
     add('freebuff', false, 'not found. Install the Freebuff CLI for Termux (see termux/README.md) and check: freebuff --version');
   }
 
+  if (config.deepai) {
+    const installed = deepAiInstalled(config);
+    const layout = deepAiLayout(config);
+    add('deepai', installed, installed
+      ? `DeepAI Code is installed in ${layout.distro}; the helper starts its server`
+      : 'not installed. Run: node ~/harbor-termux-bridge.mjs deepai install');
+  }
+
   let harborDetail = 'not checked without a token';
   let harborOk = false;
   if (config.token) {
@@ -829,6 +1245,95 @@ async function cmdDoctor(args, configOverride, options = {}) {
   return ok;
 }
 
+async function cmdDeepAi(args) {
+  const config = loadConfig();
+  const sub = String(args._[1] || 'status').toLowerCase();
+  const layout = deepAiLayout(config);
+
+  if (sub === 'status') {
+    const status = await deepAiProbe(config);
+    const lines = [
+      'DeepAI Code on Termux',
+      `  installed: ${status.installed ? 'yes' : 'no'}`,
+      `  server: ${status.running ? `running (v${status.version || '?'})` : 'not running'}`,
+      `  signed in: ${status.authenticated ? 'yes' : 'no'}`,
+      `  workspace: ${layout.workspace}`,
+    ];
+    if (status.pairingUrl) lines.push(`  pairing URL: ${status.pairingUrl}`);
+    if (status.error) lines.push(`  error: ${status.error}`);
+    console.log(lines.join('\n'));
+    if (args.json) console.log(JSON.stringify(status, null, 2));
+    return status.running ? 0 : 1;
+  }
+
+  if (sub === 'install') {
+    const proot = resolveExecutable(config.deepaiProotDistro, 'proot-distro');
+    if (!layout.rootfs) {
+      throw new Error('Cannot find the proot-distro rootfs path. Set deepaiRootfs in ~/.config/harbor-termux-bridge.json.');
+    }
+    if (!fs.existsSync(layout.rootfs)) {
+      if (!proot) throw new Error('proot-distro was not found. Run in Termux: pkg install -y proot-distro');
+      log(`Installing ${layout.distro} with proot-distro. This downloads about 150 MB.`);
+      const install = await runProcess(proot, ['install', layout.distro], { timeoutMs: 0 });
+      if (install.code !== 0) {
+        throw new Error(`proot-distro install failed (exit ${install.code}): ${cleanText(install.stderr || install.stdout, 240)}`);
+      }
+    }
+    if (!deepAiInstalled(config) || args.force) {
+      if (!proot) throw new Error('proot-distro was not found. Run in Termux: pkg install -y proot-distro');
+      log('Installing DeepAI Code (ARM64) inside proot. This downloads about 320 MB and can take several minutes.');
+      const innerHome = layout.distroHome.replace(/\/+$/, '');
+      const script = `set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y --no-install-recommends ca-certificates curl
+mkdir -p /tmp/harbor-deepai
+curl -fsSL -o /tmp/harbor-deepai/deepai.deb "https://deepai.org/download/deepai-code/linux-arm64-deb"
+dpkg -i /tmp/harbor-deepai/deepai.deb || apt-get install -f -y
+rm -rf /tmp/harbor-deepai
+mkdir -p ${shellQuote(`${innerHome}/.deepai-code`)} ${shellQuote(layout.workspace)}
+test -x "/opt/DeepAI Code/deepai-code"`;
+      const result = await runProcess(proot, ['login', layout.distro, '--', 'bash', '-lc', script], { timeoutMs: 0 });
+      if (result.code !== 0) {
+        throw new Error(`DeepAI Code install failed (exit ${result.code}): ${cleanText(result.stderr || result.stdout, 240)}`);
+      }
+      if (!deepAiInstalled(config)) throw new Error('DeepAI Code was installed, but its app file was not found.');
+      log('DeepAI Code is installed.');
+    }
+    writeDeepAiServeScript(config, layout);
+    saveConfig({ ...config, deepai: true });
+    const status = await deepAiProbe(config);
+    console.log(`DeepAI Code is ready in Termux${status.running ? ` (v${status.version})` : ''}.`);
+    console.log('Start it with: node ~/harbor-termux-bridge.mjs deepai start');
+    return 0;
+  }
+
+  if (sub === 'start' || sub === 'pair' || sub === 'restart') {
+    const status = await ensureDeepAiServer(config);
+    console.log(`DeepAI Code server is running at ${status.origin || `http://127.0.0.1:${layout.port}`}${status.version ? ` (v${status.version})` : ''}.`);
+    if (status.authenticated) console.log('DeepAI account: signed in.');
+    if (status.pairingUrl) {
+      console.log('Open this link on the phone to sign in to DeepAI:');
+      console.log(status.pairingUrl);
+    } else {
+      console.log('No fresh sign-in link in the server log. Harbor Settings shows the link while the server runs.');
+    }
+    return 0;
+  }
+
+  if (sub === 'stop') {
+    const tmuxPath = resolveExecutable(config.tmux, 'tmux');
+    if (tmuxPath) {
+      tmuxBinary = tmuxPath;
+      await tmux(['kill-session', '-t', DEEPAI_SESSION], 5000);
+    }
+    console.log('DeepAI Code server stopped.');
+    return 0;
+  }
+
+  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status`);
+}
+
 async function cmdRun(args) {
   const config = loadConfig();
   if (!config.token) {
@@ -847,6 +1352,8 @@ async function cmdRun(args) {
   await helperInfo(config, true);
   log(`Bridge ${HELPER_VERSION} running. Harbor: ${config.url}. Root: ${path.resolve(expandHome(config.root))}`);
   log('Waiting for Freebuff tasks from Harbor. Keep Termux open (run termux-wake-lock).');
+  if (config.deepai) log('DeepAI Code sync is on. It keeps the DeepAI server and sign-in ready for Harbor.');
+  startDeepAiSync(config);
   console.log('Press Ctrl+C to stop.');
 
   let authFailures = 0;
@@ -920,10 +1427,18 @@ Commands:
         Save the Harbor URL and bridge token, then check the setup.
         Get the token from Harbor Settings → Termux bridge.
   run [--once]
-        Poll Harbor for Freebuff tasks and run them in tmux.
+        Poll Harbor for Freebuff tasks and run them in tmux. When DeepAI is
+        installed, also syncs the DeepAI server, sign-in token, and chats.
         Run termux-wake-lock first so Android keeps Termux alive.
+  deepai install
+        Install proot Ubuntu and the official DeepAI Code ARM64 app, then
+        enable the DeepAI server.
+  deepai start | stop | status | pair
+        Start, stop, or check the DeepAI Code server on 127.0.0.1:3773.
+        "pair" prints the browser link to sign in to your DeepAI account.
   doctor [--json]
-        Check node, tmux, freebuff, the config, and the Harbor connection.
+        Check node, tmux, freebuff, DeepAI (when enabled), the config,
+        and the Harbor connection.
   help
 
 Config file: ${CONFIG_PATH}
@@ -954,6 +1469,10 @@ async function main() {
   }
   if (command === 'run') {
     await cmdRun(args);
+    return;
+  }
+  if (command === 'deepai') {
+    process.exitCode = await cmdDeepAi(args);
     return;
   }
   throw new Error(`Unknown command "${command}". Run with --help.`);

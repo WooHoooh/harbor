@@ -31,8 +31,10 @@ import {
 } from './conversations.mjs';
 import { getSpawnStatus, spawnAgents } from './spawn.mjs';
 import {
+  applyTermuxDeepAiSync,
   pollTermuxTask,
   reportTermuxTask,
+  requestTermuxDeepAiFolder,
   rotateTermuxToken,
   termuxBridgeStatus,
   verifyTermuxToken,
@@ -73,6 +75,7 @@ const API_VERSION = 2;
 const SERVER_VERSION = '1.0.0';
 const PROBE_TIMEOUT_MS = 1000;
 const MAX_BODY_BYTES = 32 * 1024;
+const MAX_DEEPAI_SYNC_BODY_BYTES = 17 * 1024 * 1024;
 const COLLECTOR_CACHE_MS = 8000;
 const LIVE_WAIT_MS = 1500;
 const LIVE_WARM_MS = 2500;
@@ -1356,7 +1359,8 @@ function sendText(response, statusCode, text, extraHeaders = {}) {
   }
 }
 
-function readJsonBody(request) {
+function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
+  const limit = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0 ? Number(maxBytes) : MAX_BODY_BYTES;
   return new Promise((resolve, reject) => {
     const contentType = String(request.headers['content-type'] || '').toLowerCase();
     if (!contentType.includes('application/json')) {
@@ -1365,9 +1369,9 @@ function readJsonBody(request) {
       return;
     }
     const declared = Number(request.headers['content-length']);
-    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    if (Number.isFinite(declared) && declared > limit) {
       request.resume();
-      reject(new HttpError(413, 'Request body is too large (32KB max)'));
+      reject(new HttpError(413, `Request body is too large (${Math.round(limit / 1024)}KB max)`));
       return;
     }
 
@@ -1384,9 +1388,9 @@ function readJsonBody(request) {
     request.on('data', (chunk) => {
       if (settled) return;
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         chunks.length = 0;
-        fail(new HttpError(413, 'Request body is too large (32KB max)'));
+        fail(new HttpError(413, `Request body is too large (${Math.round(limit / 1024)}KB max)`));
         return;
       }
       chunks.push(chunk);
@@ -1975,7 +1979,7 @@ async function handleApi(request, response, url) {
     return;
   }
 
-  if (pathname === '/api/termux/poll' || pathname === '/api/termux/report' || pathname === '/api/termux/ping') {
+  if (['/api/termux/poll', '/api/termux/report', '/api/termux/ping', '/api/termux/deepai/sync', '/api/termux/deepai/folder'].includes(pathname)) {
     if (!isLoopbackRequest(request)) {
       sendJson(response, 403, { ok: false, error: 'The Termux bridge accepts loopback requests only.' });
       return;
@@ -1989,9 +1993,19 @@ async function handleApi(request, response, url) {
       return;
     }
     try {
-      const body = await readJsonBody(request);
+      const body = await readJsonBody(request, pathname === '/api/termux/deepai/sync' ? MAX_DEEPAI_SYNC_BODY_BYTES : MAX_BODY_BYTES);
       if (pathname === '/api/termux/ping') {
         sendJson(response, 200, { ok: true, serverTime: new Date().toISOString() });
+      } else if (pathname === '/api/termux/deepai/sync') {
+        const result = applyTermuxDeepAiSync(body && typeof body === 'object' ? body.deepai : null);
+        invalidateConversationCache();
+        invalidateStateCache();
+        liveSnapshotCache.invalidate();
+        stateLiveSnapshotCache.invalidate();
+        sendJson(response, 200, result);
+      } else if (pathname === '/api/termux/deepai/folder') {
+        const result = await requestTermuxDeepAiFolder(body && typeof body === 'object' ? body.path : '');
+        sendJson(response, 200, { ...result, ok: true });
       } else if (pathname === '/api/termux/poll') {
         const controller = new AbortController();
         response.once('close', () => controller.abort());
@@ -2456,7 +2470,7 @@ async function handleApi(request, response, url) {
   }
 
   if (pathname.startsWith('/api/')) {
-    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/audio/levels', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/dependencies', '/api/dependencies/install', '/api/mcp/freebuff', '/api/mcp/freebuff/install', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/termux/status', '/api/termux/token/rotate', '/api/termux/poll', '/api/termux/report', '/api/termux/ping', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
+    if (['/api/version', '/api/health', '/api/state', '/api/live', '/api/conversations', '/api/chat', '/api/chat/upload', '/api/chat/send', '/api/chat/new', '/api/chat/model', '/api/chat/title', '/api/chat/interrupt', '/api/media', '/api/media/art', '/api/media/action', '/api/audio/levels', '/api/agents/spawn', '/api/connections', '/api/providers', '/api/connections/test', '/api/dependencies', '/api/dependencies/install', '/api/mcp/freebuff', '/api/mcp/freebuff/install', '/api/refresh', '/api/update/check', '/api/update/apply', '/api/termux/status', '/api/termux/token/rotate', '/api/termux/poll', '/api/termux/report', '/api/termux/ping', '/api/termux/deepai/sync', '/api/termux/deepai/folder', '/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/change-pin', '/api/setup/status', '/api/setup', '/api/setup/startup'].includes(pathname)
       || deleteProvider) {
       const allowByPath = {
         '/api/version': 'GET, HEAD',
@@ -2498,6 +2512,8 @@ async function handleApi(request, response, url) {
         '/api/termux/poll': 'POST',
         '/api/termux/report': 'POST',
         '/api/termux/ping': 'POST',
+        '/api/termux/deepai/sync': 'POST',
+        '/api/termux/deepai/folder': 'POST',
       };
       const allow = deleteProvider ? 'DELETE' : allowByPath[pathname] || 'GET, HEAD';
       sendJson(response, 405, { ok: false, error: 'Method not allowed' }, { Allow: allow });

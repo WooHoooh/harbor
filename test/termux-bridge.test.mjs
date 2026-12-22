@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -146,6 +148,79 @@ test('Termux bridge module: queue, poll, report, rotate and stale checks', async
     assert.equal(swept.busy, false);
     assert.equal(swept.recentTasks.find((entry) => entry.id === second.id).status, 'failed');
     assert.match(swept.recentTasks.find((entry) => entry.id === second.id).error, /offline/i);
+  });
+});
+
+test('Termux bridge module: DeepAI sync stores runtime, token, models, DB and folder requests', async () => {
+  const bridge = await import('../termux-bridge.mjs');
+  const dir = path.join(tempRoot, 'deepai');
+  fs.mkdirSync(dir, { recursive: true });
+  const bridgeFile = path.join(dir, 'bridge.json');
+  const runtimeFile = path.join(dir, 'home', '.deepai-code', 'userdata', 'server-runtime.json');
+  const authFile = path.join(dir, 'home', '.agents', 'skills', 'harbor', '.state', 'deepai-auth.json');
+  const dbFile = path.join(dir, 'home', '.deepai-code', 'userdata', 'statev2.sqlite');
+  const modelsFile = path.join(dir, 'home', '.deepai-code', 'userdata', 'deepai', 'pi', 'deepai', 'models.json');
+  const chatsDir = path.join(dir, 'chats');
+  const origin = 'http://127.0.0.1:3773';
+  return withEnv({
+    HARBOR_TERMUX_BRIDGE: bridgeFile,
+    HARBOR_DATA_DIR: dir,
+    HARBOR_CHATS_DIR: chatsDir,
+    HARBOR_DEEPAI_RUNTIME: runtimeFile,
+    HARBOR_DEEPAI_AUTH: authFile,
+    HARBOR_DEEPAI_DB: dbFile,
+  }, async () => {
+    const helper = { version: '1.1.0', freebuffVersion: '0.2.39', root: '/tmp/HarborChats', deepaiVersion: '0.3.60', deepaiRunning: true, deepaiAuthenticated: true };
+    await bridge.pollTermuxTask({ helper, waitMs: 0 });
+
+    const rawDb = Buffer.concat([Buffer.from('SQLite format 3\u0000', 'latin1'), Buffer.alloc(2048, 7)]);
+    const dbSha = createHash('sha256').update(rawDb).digest('hex');
+    const sync = bridge.applyTermuxDeepAiSync({
+      running: true,
+      origin,
+      version: '0.3.60',
+      authenticated: true,
+      workspaceRoot: '/root/HarborChats',
+      runtime: { version: 1, pid: 1234, host: '127.0.0.1', port: 3773, origin },
+      pairingUrl: origin + '/pair#token=TEST',
+      auth: { base: origin, token: 'mcp-token', expiresAt: Date.now() + 3600 * 1000, scope: 'orchestration:read orchestration:operate' },
+      models: { providers: [{ id: 'deepai' }] },
+      db: { base64: gzipSync(rawDb).toString('base64'), encoding: 'gzip', sha256: dbSha, bytes: rawDb.length },
+    });
+    assert.equal(sync.ok, true);
+    assert.equal(sync.authSaved, true);
+    assert.equal(sync.dbStored, true);
+    assert.equal(fs.readFileSync(dbFile).length, rawDb.length);
+    assert.equal(createHash('sha256').update(fs.readFileSync(dbFile)).digest('hex'), dbSha);
+    assert.equal(JSON.parse(fs.readFileSync(runtimeFile, 'utf8')).origin, origin);
+    assert.equal(JSON.parse(fs.readFileSync(authFile, 'utf8')).token, 'mcp-token');
+    assert.equal(JSON.parse(fs.readFileSync(modelsFile, 'utf8')).providers[0].id, 'deepai');
+    const remoteConfig = JSON.parse(fs.readFileSync(path.join(dir, 'termux-deepai.json'), 'utf8'));
+    assert.equal(remoteConfig.remoteRoot, '/root/HarborChats');
+    assert.equal(remoteConfig.localRoot, chatsDir.replace(/\\/g, '/'));
+
+    let status = bridge.termuxBridgeStatus();
+    assert.equal(status.deepai.running, true);
+    assert.equal(status.deepai.authenticated, true);
+    assert.equal(status.deepai.version, '0.3.60');
+    assert.equal(status.deepai.pairingUrl, origin + '/pair#token=TEST');
+    assert.equal(status.helper.deepaiRunning, true);
+    assert.equal(status.helper.deepaiAuthenticated, true);
+
+    assert.throws(() => bridge.requestTermuxDeepAiFolder('/root/Other/folder'), /outside/i);
+    const folder = '/root/HarborChats/deepai/demo-123';
+    const pending = bridge.requestTermuxDeepAiFolder(folder);
+    assert.equal(bridge.termuxBridgeStatus().deepai.pendingFolders, 1);
+    const ack = bridge.applyTermuxDeepAiSync({ running: true, origin, workspaceRoot: '/root/HarborChats', foldersDone: [folder] });
+    assert.equal(ack.pendingFolders.length, 0);
+    await pending;
+    assert.equal(bridge.termuxBridgeStatus().deepai.running, true);
+
+    const rejected = bridge.applyTermuxDeepAiSync({ running: true, origin: 'https://example.com', workspaceRoot: '/root/HarborChats' });
+    assert.equal(rejected.ok, true);
+    status = bridge.termuxBridgeStatus();
+    assert.equal(status.deepai.running, false);
+    assert.equal(fs.existsSync(runtimeFile), false);
   });
 });
 
