@@ -2953,13 +2953,13 @@
 
 .chat-home.is-chatgpt-home .chatgpt-composer {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   grid-template-areas:
-    "attachments attachments attachments"
-    "input input input"
-    "attach pickers send"
-    "note note note"
-    "error error error";
+    "attachments attachments attachments attachments"
+    "input input input input"
+    "attach agents pickers send"
+    "note note note note"
+    "error error error error";
   align-items: center;
   gap: 6px;
   width: min(720px, 100%);
@@ -3049,6 +3049,49 @@
 .chat-home.is-chatgpt-home .chatgpt-composer .chatgpt-attach .icon {
   width: 14px;
   height: 14px;
+}
+
+.chat-home.is-chatgpt-home .chatgpt-composer .chatgpt-composer-actions > .chat-home-agents {
+  grid-area: agents;
+  order: initial;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: 12px var(--sans);
+  white-space: nowrap;
+}
+
+.chat-home.is-chatgpt-home .chatgpt-composer .chatgpt-composer-actions > .chat-home-agents:hover {
+  border-color: var(--line-strong);
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+.chat-home.is-chatgpt-home .chatgpt-composer .chat-home-agents .icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 640px) {
+  .chat-home.is-chatgpt-home .chatgpt-composer .chatgpt-composer-actions > .chat-home-agents {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+
+  .chat-home.is-chatgpt-home .chatgpt-composer .chat-home-agents span {
+    display: none;
+  }
 }
 
 .chat-home.is-chatgpt-home .chatgpt-composer .chatgpt-composer-actions > .chat-new-submit.chatgpt-send {

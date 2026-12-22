@@ -86,7 +86,8 @@ asked.
 
 ## 4. Start a Freebuff task from Harbor
 
-1. In Harbor, open **Chat** and tap the **+ Agents** button (or press `Alt+A`).
+1. In Harbor, open **Chat** and tap the **Agents** button in the composer (or
+   press `Alt+A`).
 2. Choose **Freebuff**.
 3. Turn on **Run on Termux** (it is on by default when the desktop helper is
    not available, as on Android).

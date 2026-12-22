@@ -4970,6 +4970,14 @@
     const attach = buildChatAttachButton(newFileInput);
     attach.classList.add("chatgpt-attach");
     actions.appendChild(attach);
+    const agents = el("button", "btn chat-agents-btn chat-home-agents");
+    agents.type = "button";
+    agents.title = "Spawn agents (" + keybindLabel("spawnAgents") + ")";
+    attr(agents, "aria-label", "Spawn agents");
+    agents.appendChild(makeIcon("agents"));
+    agents.appendChild(el("span", "", "Agents"));
+    agents.addEventListener("click", function () { openSpawnDialog(); });
+    actions.appendChild(agents);
     const submit = el("button", "chat-new-submit chatgpt-send");
     submit.type = "submit";
     submit.title = "Send";
