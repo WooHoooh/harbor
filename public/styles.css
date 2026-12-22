@@ -1703,6 +1703,9 @@ h1, h2, h3 { text-wrap: balance; scroll-margin-top: 20px; }
 .spawn-termux-check { width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--text); }
 .termux-body { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
 .termux-token-block, .termux-commands-block, .termux-tasks { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.termux-deepai-block { display: flex; min-width: 0; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--control); }
+.termux-deepai-actions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.termux-deepai-actions:empty { display: none; }
 .termux-token-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
 .termux-token { min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--text-2); font: 11px/1.45 var(--mono); overflow-wrap: anywhere; user-select: all; }
 .termux-commands-head { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

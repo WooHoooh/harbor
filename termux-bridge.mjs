@@ -98,6 +98,7 @@ function normalizeDeepAi(raw) {
   const workspaceRoot = safeRemoteFolder(raw.workspaceRoot);
   return {
     syncedAt: isoFromMs(syncedMs) || isoNow(),
+    installed: raw.installed === true || raw.running === true,
     running: raw.running === true,
     authenticated: raw.authenticated === true,
     origin: cleanText(raw.origin, 200) || null,
@@ -441,6 +442,7 @@ export function applyTermuxDeepAiSync(input = {}) {
 
   state.deepai = normalizeDeepAi({
     syncedAt: now,
+    installed: input.installed === true || Boolean(runtime),
     running: Boolean(runtime),
     authenticated: input.authenticated === true,
     origin: runtime ? runtime.origin : null,

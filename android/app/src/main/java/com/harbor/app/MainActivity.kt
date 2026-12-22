@@ -198,7 +198,7 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri: Uri = request.url
                 val host = uri.host.orEmpty()
-                if (uri.scheme == "http" && (host == "127.0.0.1" || host == "localhost")) return false
+                if (uri.scheme == "http" && (host == "127.0.0.1" || host == "localhost") && uri.port == HarborFiles.PORT) return false
                 if (uri.scheme == "http" || uri.scheme == "https") {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                 }

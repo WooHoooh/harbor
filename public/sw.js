@@ -1,6 +1,6 @@
 
 
-const CACHE = 'harbor-shell-v41';
+const CACHE = 'harbor-shell-v42';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/styles.css', '/mobile.css', '/tree.css', '/fonts.css', '/upgrade.css', '/custom-select.css', '/redesign.css', '/mobile-fix.css', '/vanta-bg.css', '/audio-bg.css', '/lock.css', '/ui-refresh.css', '/overview-analytics.css', '/themes.css', '/polish.css', '/chat.css', '/icons.js', '/tree.js', '/vanta-bg.js', '/audio-bg.js', '/custom-select.js', '/lock.js', '/typing-guard.js', '/usage-chart-line.js', '/overview-analytics.js', '/chat-markdown.js', '/app.js', '/vendor/three.min.js', '/vendor/vanta.dots.min.js', '/harbor-mark.svg'];
 const CORE = new Set(SHELL.filter((url) => url !== '/manifest.webmanifest'));
 const STATIC = (p) => CORE.has(p) || p.startsWith('/icons/') || p.startsWith('/fonts/') || p.startsWith('/vendor/') || p === '/harbor-mark.svg' || p === '/manifest.webmanifest';

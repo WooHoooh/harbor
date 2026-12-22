@@ -8966,15 +8966,58 @@
       if (textValue(helper.root)) addRow("Task root", textValue(helper.root), true);
     }
     const deepai = isRecord(data.deepai) ? data.deepai : null;
+    const deepaiInstalled = Boolean(deepai && (deepai.installed === true || deepai.running === true));
     if (deepai) {
-      addRow("DeepAI Code", deepai.running ? ("Running" + (textValue(deepai.version) ? " · v" + textValue(deepai.version) : "")) : "Not running", Boolean(deepai.running));
-      if (deepai.running) addRow("DeepAI account", deepai.authenticated ? "Signed in" : "Sign in needed", Boolean(deepai.authenticated));
+      addRow("DeepAI Code", deepai.running ? ("Running" + (textValue(deepai.version) ? " · v" + textValue(deepai.version) : "")) : (deepaiInstalled ? "Not running" : "Not installed"), Boolean(deepai.running));
+      if (deepai.running || deepaiInstalled) addRow("DeepAI account", deepai.authenticated ? "Signed in" : (deepai.running ? "Sign in needed" : "Not signed in"), Boolean(deepai.authenticated));
       if (textValue(deepai.error)) addRow("DeepAI note", textValue(deepai.error), false);
     }
     if (isRecord(data.activeTask)) {
       addRow("Active task", (textValue(data.activeTask.title) || "Freebuff task") + " · " + (textValue(data.activeTask.status) || "running"), true);
     }
     body.appendChild(rows);
+
+    if (deepai) {
+      const signInBlock = el("div", "termux-deepai-block");
+      signInBlock.appendChild(el("p", "setting-label", "DeepAI sign-in"));
+      const signInActions = el("div", "termux-deepai-actions");
+      if (!deepaiInstalled) {
+        signInBlock.appendChild(el("p", "setting-note", "DeepAI Code is not installed in Termux yet. Copy the setup commands below and run them in Termux. This downloads about 320 MB."));
+      } else if (!deepai.running) {
+        signInBlock.appendChild(el("p", "setting-note", "DeepAI Code is not running. In Termux, run: node ~/harbor-termux-bridge.mjs run. The helper starts DeepAI for you."));
+        const checkAgain = el("button", "btn btn-sm", "Check again");
+        checkAgain.type = "button";
+        checkAgain.addEventListener("click", function () { loadTermuxStatus(true); });
+        signInActions.appendChild(checkAgain);
+      } else if (deepai.authenticated) {
+        signInBlock.appendChild(el("p", "setting-note", "Signed in to your DeepAI account. Start a DeepAI chat or spawn DeepAI agents."));
+      } else {
+        const signInUrl = safeExternalUrl(textValue(deepai.pairingUrl));
+        signInBlock.appendChild(el("p", "setting-note", "Open the link, sign in to your DeepAI account in the browser, then return to Harbor. Keep Termux open while the helper runs."));
+        if (signInUrl) {
+          const signInLink = el("a", "btn btn-sm", "Open DeepAI sign-in");
+          signInLink.href = signInUrl;
+          signInLink.target = "_blank";
+          signInLink.rel = "noopener noreferrer";
+          signInActions.appendChild(signInLink);
+          const copyLink = el("button", "btn btn-sm", "Copy sign-in link");
+          copyLink.type = "button";
+          copyLink.addEventListener("click", async function () {
+            const copied = await copyText(signInUrl);
+            announce(copied ? "DeepAI sign-in link copied. Paste it in your browser." : "Copy failed.");
+          });
+          signInActions.appendChild(copyLink);
+        } else {
+          signInBlock.appendChild(el("p", "setting-note", "No sign-in link yet. In Termux, run: node ~/harbor-termux-bridge.mjs deepai restart. Then tap Check again."));
+          const checkAgain = el("button", "btn btn-sm", "Check again");
+          checkAgain.type = "button";
+          checkAgain.addEventListener("click", function () { loadTermuxStatus(true); });
+          signInActions.appendChild(checkAgain);
+        }
+      }
+      if (signInActions.childElementCount) signInBlock.appendChild(signInActions);
+      body.appendChild(signInBlock);
+    }
 
     if (textValue(data.token)) {
       const tokenBlock = el("div", "termux-token-block");
@@ -9010,21 +9053,6 @@
     commandsBlock.appendChild(el("pre", "termux-commands", termuxSetupCommands(data.token)));
     commandsBlock.appendChild(el("p", "setting-note", "The first commands install the Freebuff CLI for Termux (community build). Steps and limits: termux/README.md in the Harbor repository."));
     body.appendChild(commandsBlock);
-
-    if (deepai && deepai.running && !deepai.authenticated) {
-      const signInUrl = safeExternalUrl(textValue(deepai.pairingUrl));
-      if (signInUrl) {
-        const signInBlock = el("div", "termux-deepai-block");
-        signInBlock.appendChild(el("p", "setting-label", "DeepAI sign-in"));
-        signInBlock.appendChild(el("p", "setting-note", "Open the link, sign in to your DeepAI account in the browser, then return to Harbor. Keep Termux open while the helper runs."));
-        const signInLink = el("a", "btn btn-sm", "Open DeepAI sign-in");
-        signInLink.href = signInUrl;
-        signInLink.target = "_blank";
-        signInLink.rel = "noopener noreferrer";
-        signInBlock.appendChild(signInLink);
-        body.appendChild(signInBlock);
-      }
-    }
 
     const actions = el("div", "dependencies-actions termux-actions");
     const refresh = el("button", "btn btn-sm", state.loading ? "Refreshing\u2026" : "Refresh");
@@ -9117,10 +9145,10 @@
     const section = el("section", "settings-card settings-termux");
     section.setAttribute("aria-labelledby", "termuxTitle");
     const head = el("div", "drawer-section-head");
-    const title = el("h3", "setting-label", "Termux bridge (Freebuff on Android)");
+    const title = el("h3", "setting-label", "Termux bridge (Freebuff and DeepAI on Android)");
     title.id = "termuxTitle";
     head.appendChild(title);
-    head.appendChild(el("p", "drawer-intro", "Run Freebuff CLI inside Termux on the phone. Harbor starts tasks, shows them in Live agents, and reports their result."));
+    head.appendChild(el("p", "drawer-intro", "Run Freebuff CLI and DeepAI Code inside Termux on the phone. Harbor starts tasks, shows them in Live agents, and reports their result."));
     section.appendChild(head);
     const body = el("div", "dependencies-body termux-body");
     body.id = "termuxBody";
