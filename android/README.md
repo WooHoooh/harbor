@@ -70,8 +70,10 @@ The workflow checks each APK before upload:
 - `assets/harbor/server.mjs`, `package.json` and `public/index.html` are
   present.
 
-The release APK is signed with the debug key, so it installs directly. Make
-your own signing key before you publish it.
+Both APKs are signed with the community key in `android/harbor-signing.p12`
+(key alias `harbor`, store and key password `harbor`). Every CI build uses the
+same key, so a new APK installs over an older build. This key is public in the
+repository; make your own private key before you publish the app.
 
 ## Install on the phone
 
@@ -84,6 +86,11 @@ your own signing key before you publish it.
 4. When Harbor is ready, open `<http://127.0.0.1:5573/setup>` in the app to
    make your PIN (4 to 8 digits), or press **Open setup** on the lock screen.
 5. Unlock Harbor with the PIN.
+
+If the phone has an old Harbor build that was signed with a different key,
+Android shows **App not installed as package conflicts with an existing
+package**. Uninstall the old Harbor app first, then install the new APK. This
+removes the old PIN and app data.
 
 The server keeps running after you leave the app. To stop it, close the app
 from the recent apps screen, or press **Force stop** in Android settings.

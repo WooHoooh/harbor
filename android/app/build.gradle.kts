@@ -30,19 +30,33 @@ android {
         applicationId = "com.harbor.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         ndk {
             abiFilters += "arm64-v8a"
         }
     }
 
+    // Community signing key, kept in the repository so every CI build has the
+    // same signature. APKs with the same key install over older builds.
+    // This key is public (for community builds), not a private release key.
+    signingConfigs {
+        create("harbor") {
+            storeFile = rootProject.file("harbor-signing.p12")
+            storePassword = "harbor"
+            keyAlias = "harbor"
+            keyPassword = "harbor"
+            storeType = "pkcs12"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("harbor")
+        }
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so GitHub Actions produces an installable APK
-            // without extra secrets. Replace this with your own key before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("harbor")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

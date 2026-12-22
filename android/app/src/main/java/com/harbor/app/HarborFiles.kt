@@ -57,7 +57,9 @@ object HarborFiles {
 
     private fun versionStamp(context: Context): String {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        return "${info.versionName}-${versionCode(info)}"
+        // lastUpdateTime changes on every install or update, so a new APK always
+        // replaces the copied server files, even when versionName stays the same.
+        return "${info.versionName}-${versionCode(info)}-${info.lastUpdateTime}"
     }
 
     @Suppress("DEPRECATION")
