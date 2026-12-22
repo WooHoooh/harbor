@@ -1,0 +1,40 @@
+name: One-time DeepAI sign-in fix
+
+on:
+  workflow_dispatch:
+    inputs:
+      patch:
+        description: Gzipped base64 patch
+        required: true
+      sha:
+        description: SHA256 of patch
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch
+        env:
+          PATCH_B64: ${{ inputs.patch }}
+          PATCH_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PATCH_B64" | base64 -d | gunzip > /tmp/deepai-fix.patch
+          echo "$PATCH_SHA  /tmp/deepai-fix.patch" | sha256sum -c -
+          git apply --binary /tmp/deepai-fix.patch
+          rm -f .github/workflows/deepai-fix.yml
+      - name: Commit patched files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 1
+          git commit -m "Show DeepAI sign-in at top and open it in the phone browser"
+          git push
