@@ -25,7 +25,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.2';
+const HELPER_VERSION = '1.1.3';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -272,6 +272,24 @@ function ask(question) {
       resolve(String(answer || '').trim());
     });
   });
+}
+
+function cleanBridgeToken(value) {
+  let text = String(value == null ? '' : value).trim();
+  text = text.replace(/^Bearer\s+/i, '').trim();
+  for (;;) {
+    const before = text;
+    const pair = text.length >= 2 ? [text[0], text[text.length - 1]] : ['', ''];
+    if ((pair[0] === '<' && pair[1] === '>') || (pair[0] === '"' && pair[1] === '"') || (pair[0] === "'" && pair[1] === "'") || (pair[0] === '`' && pair[1] === '`')) {
+      text = text.slice(1, -1).trim();
+    }
+    if (text === before) break;
+  }
+  return text.replace(/[\s\u200b-\u200d\ufeff]+/g, '').toLowerCase();
+}
+
+function isValidBridgeToken(token) {
+  return /^[a-f0-9]{64}$/.test(token);
 }
 
 function findOnPath(name) {
@@ -1262,9 +1280,17 @@ async function cmdSetup(args) {
   if (args.root) next.root = expandHome(args.root);
   if (args.freebuff) next.freebuff = args.freebuff;
   if (args.tmux) next.tmux = args.tmux;
-  if (args.token) next.token = String(args.token).trim();
-  if (!next.token) {
-    next.token = await ask('Paste the Termux bridge token from Harbor Settings: ');
+  let rawToken = args.token;
+  if (rawToken === undefined && process.stdin.isTTY) {
+    const keepHint = next.token ? ' (press Enter to keep the saved token)' : '';
+    rawToken = await ask(`Paste the Termux bridge token from Harbor Settings${keepHint}: `);
+  }
+  if (rawToken !== undefined && String(rawToken).trim() !== '') {
+    const token = cleanBridgeToken(rawToken);
+    if (!isValidBridgeToken(token)) {
+      throw new Error(`That token has ${token.length} characters. A bridge token has 64 characters: only 0-9 and a-f. In Harbor, open Settings → Termux bridge, tap Copy token, then run setup again. Do not add < > or quotes.`);
+    }
+    next.token = token;
   }
   if (!next.token) throw new Error('A bridge token is required. Copy it from Harbor Settings → Termux bridge.');
   saveConfig(next);
@@ -1283,7 +1309,6 @@ async function cmdDoctor(args, configOverride, options = {}) {
 
   const major = Number.parseInt(String(process.versions.node || '0').split('.')[0], 10) || 0;
   add('node', major >= 20, `v${process.versions.node}${major >= 20 ? '' : ' (Node 20 or newer is needed)'}`);
-  add('token', Boolean(config.token), config.token ? 'configured' : 'missing. Run setup with the token from Harbor Settings.');
   add('config', fs.existsSync(CONFIG_PATH), CONFIG_PATH);
 
   const { tmux: tmuxPath, freebuff: freebuffPath } = toolPaths(config);
@@ -1313,9 +1338,16 @@ async function cmdDoctor(args, configOverride, options = {}) {
       : 'not installed. Run: node ~/harbor-termux-bridge.mjs deepai install');
   }
 
+  const tokenLooksValid = isValidBridgeToken(config.token);
+  add('token', Boolean(config.token), config.token
+    ? (tokenLooksValid ? 'configured' : `has ${config.token.length} characters, but a bridge token has 64. Run setup again and paste the token from Harbor Settings.`)
+    : 'missing. Run setup with the token from Harbor Settings.');
+
   let harborDetail = 'not checked without a token';
   let harborOk = false;
-  if (config.token) {
+  if (config.token && !tokenLooksValid) {
+    harborDetail = 'not checked because the saved token is not valid';
+  } else if (config.token) {
     try {
       const info = {
         version: HELPER_VERSION,
@@ -1327,7 +1359,7 @@ async function cmdDoctor(args, configOverride, options = {}) {
       };
       const result = await harborRequest(config, '/api/termux/ping', { helper: info }, 10000);
       if (result.status === 401) {
-        harborDetail = 'Harbor rejected the token. Copy the current token from Harbor Settings → Termux bridge and run setup again.';
+        harborDetail = `Harbor rejected the token (${config.token.slice(0, 6)}…${config.token.slice(-4)}). In Harbor, open Settings → Termux bridge, tap New token, tap Copy token, then run setup again and paste it.`;
       } else if (result.ok) {
         harborOk = true;
         harborDetail = `${config.url} reachable`;
@@ -1525,7 +1557,7 @@ async function cmdRun(args) {
     }
     if (response.status === 401) {
       authFailures += 1;
-      console.error('[harbor-termux] Harbor rejected the bridge token. Copy the current token from Harbor Settings → Termux bridge, then run setup again.');
+      console.error('[harbor-termux] Harbor rejected the bridge token. In Harbor, open Settings → Termux bridge, tap New token, tap Copy token, then run: node ~/harbor-termux-bridge.mjs setup');
       if (authFailures >= 3) {
         process.exitCode = 1;
         return;

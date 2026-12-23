@@ -78,7 +78,7 @@ community work, not official Freebuff support. Only ARM64 phones work, and
    npm install -g @mbanucu/freebuff
    curl -fsSL https://raw.githubusercontent.com/WooHoooh/harbor/main/termux/harbor-termux-bridge.mjs -o ~/harbor-termux-bridge.mjs
    node ~/harbor-termux-bridge.mjs login
-   node ~/harbor-termux-bridge.mjs setup --token <YOUR_TOKEN>
+   node ~/harbor-termux-bridge.mjs setup --token YOUR_TOKEN
    node ~/harbor-termux-bridge.mjs deepai install
    termux-wake-lock
    node ~/harbor-termux-bridge.mjs run
@@ -217,6 +217,11 @@ Limits for DeepAI on the phone:
   with it.
 - **New token** in Harbor Settings invalidates the old token. Copy the setup
   commands again and run `setup` in Termux after you rotate the token.
+- If `setup` says Harbor rejected the token, do not include `<` or `>` around
+  the token. In Harbor, open **Settings → Termux bridge**, tap **New token**,
+  then tap **Copy token**. In Termux run `node ~/harbor-termux-bridge.mjs setup`
+  and paste only that token. The helper prints the first 6 and last 4 characters
+  of the saved token; compare them with Harbor.
 - Task files and Freebuff chat history stay in Termux: folders under
   `~/HarborChats`, chats under `~/.config/manicode/projects`. Harbor shows
   status and the last output only; the chat itself stays in Termux.
