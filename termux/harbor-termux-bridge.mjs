@@ -10,19 +10,22 @@
 //
 // Commands:
 //   setup [--url URL] [--token TOKEN] [--root DIR]
+//   login
 //   run [--once]
 //   doctor [--json]
 //   help
 
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.1';
+const HELPER_VERSION = '1.1.2';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -88,6 +91,97 @@ function expandHome(value) {
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+// Freebuff for Termux is a Bun (musl) binary. Musl reads /etc/resolv.conf for
+// DNS, but Android has no such file, so Freebuff cannot resolve freebuff.com
+// (getaddrinfo EAI_AGAIN) while Termux Node and curl work through Android's
+// resolver. This local HTTP proxy runs in Node (Android DNS) and tunnels
+// Freebuff traffic to the real hosts. Freebuff gets HTTPS_PROXY/HTTP_PROXY.
+const FREEBUFF_PROXY_HOST = '127.0.0.1';
+const FREEBUFF_PROXY_PORT = 18735;
+const FREEBUFF_NO_PROXY = '127.0.0.1,localhost,::1';
+
+let freebuffProxyUrl = '';
+let freebuffProxyServer = null;
+
+function freebuffProxyEnv(url = freebuffProxyUrl) {
+  if (!url) return {};
+  return {
+    HTTPS_PROXY: url,
+    https_proxy: url,
+    HTTP_PROXY: url,
+    http_proxy: url,
+    NO_PROXY: FREEBUFF_NO_PROXY,
+    no_proxy: FREEBUFF_NO_PROXY,
+  };
+}
+
+function startFreebuffProxy() {
+  if (freebuffProxyUrl) return Promise.resolve(freebuffProxyUrl);
+  const url = `http://${FREEBUFF_PROXY_HOST}:${FREEBUFF_PROXY_PORT}`;
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      let target = null;
+      try { target = new URL(String(req.url || '')); } catch { target = null; }
+      if (!target || target.protocol !== 'http:') {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('Bad proxy request');
+        return;
+      }
+      const upstream = http.request({
+        host: target.hostname,
+        port: target.port || 80,
+        method: req.method,
+        path: `${target.pathname}${target.search}`,
+        headers: { ...req.headers, host: target.host },
+      }, (up) => {
+        res.writeHead(up.statusCode || 502, up.headers);
+        up.pipe(res);
+      });
+      upstream.on('error', () => {
+        if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end('Bad gateway');
+      });
+      req.on('error', () => upstream.destroy());
+      req.pipe(upstream);
+    });
+    server.on('connect', (req, clientSocket, head) => {
+      const text = String(req.url || '');
+      const match = /^\[?([^\]]+?)\]?:(\d+)$/.exec(text);
+      const host = match ? match[1] : text;
+      const port = match ? Number(match[2]) || 443 : 443;
+      if (!host) {
+        clientSocket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+        return;
+      }
+      const upstream = net.connect(port, host, () => {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head && head.length) upstream.write(head);
+        upstream.pipe(clientSocket);
+        clientSocket.pipe(upstream);
+      });
+      upstream.on('error', () => {
+        try { clientSocket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); } catch { /* closed */ }
+      });
+      clientSocket.on('error', () => { try { upstream.destroy(); } catch { /* closed */ } });
+    });
+    server.once('error', (error) => {
+      if (error && error.code === 'EADDRINUSE') {
+        // Another helper or login already serves the proxy on this port.
+        freebuffProxyUrl = url;
+        resolve(url);
+        return;
+      }
+      reject(error);
+    });
+    server.listen(FREEBUFF_PROXY_PORT, FREEBUFF_PROXY_HOST, () => {
+      server.unref();
+      freebuffProxyServer = server;
+      freebuffProxyUrl = url;
+      resolve(url);
+    });
+  });
 }
 
 function versionFrom(text) {
@@ -950,7 +1044,11 @@ async function runTask(config, task) {
     await report('starting', { pane: '' });
 
     try { await tmux(['kill-session', '-t', session], 5000); } catch { /* no old session */ }
-    const command = `exec ${shellQuote(freebuffPath)} --cwd ${shellQuote(folder)}`;
+    const proxyUrl = await startFreebuffProxy();
+    const proxyEnv = Object.entries(freebuffProxyEnv(proxyUrl))
+      .map(([key, value]) => `${key}=${shellQuote(value)}`)
+      .join(' ');
+    const command = `exec env ${proxyEnv} ${shellQuote(freebuffPath)} --cwd ${shellQuote(folder)}`;
     const started = await tmux(['new-session', '-d', '-s', session, '-x', '160', '-y', '48', '-c', folder, command], 20000);
     if (started.code !== 0) {
       throw new Error(`Could not start Freebuff in tmux: ${cleanText(started.stderr || started.stdout, 200)}`);
@@ -1346,6 +1444,26 @@ test -x "/opt/DeepAI Code/deepai-code"`;
   throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status`);
 }
 
+async function cmdLogin() {
+  const config = loadConfig();
+  const { freebuff } = toolPaths(config);
+  if (!freebuff) throw new Error('Freebuff CLI was not found. Install it for Termux first (see termux/README.md), then check: freebuff --version');
+  const proxy = await startFreebuffProxy();
+  log(`Starting Freebuff login with the local DNS fix proxy ${proxy}.`);
+  // Async spawn: the proxy lives in this process and must keep serving.
+  const child = spawn(freebuff, ['login'], {
+    stdio: 'inherit',
+    env: { ...process.env, ...freebuffProxyEnv(proxy) },
+  });
+  process.exitCode = await new Promise((resolve) => {
+    child.on('error', (error) => {
+      console.error(`[harbor-termux] Could not start Freebuff: ${cleanText(error && error.message, 160)}`);
+      resolve(1);
+    });
+    child.on('exit', (code, signal) => resolve(typeof code === 'number' ? code : (signal ? 1 : 0)));
+  });
+}
+
 async function cmdRun(args) {
   const config = loadConfig();
   if (!config.token) {
@@ -1363,6 +1481,11 @@ async function cmdRun(args) {
   versionCache = { at: 0, freebuffVersion: '', tmuxVersion: '' };
   await helperInfo(config, true);
   log(`Bridge ${HELPER_VERSION} running. Harbor: ${config.url}. Root: ${path.resolve(expandHome(config.root))}`);
+  try {
+    log(`Freebuff DNS fix proxy: ${await startFreebuffProxy()}`);
+  } catch (error) {
+    console.error(`[harbor-termux] Could not start the Freebuff DNS proxy on ${FREEBUFF_PROXY_HOST}:${FREEBUFF_PROXY_PORT}: ${cleanText(error && error.message, 120)}`);
+  }
   log('Waiting for Freebuff tasks from Harbor. Keep Termux open (run termux-wake-lock).');
   if (config.deepai) log('DeepAI Code sync is on. It keeps the DeepAI server and sign-in ready for Harbor.');
   startDeepAiSync(config);
@@ -1438,6 +1561,9 @@ Commands:
   setup [--token TOKEN] [--url URL] [--root DIR]
         Save the Harbor URL and bridge token, then check the setup.
         Get the token from Harbor Settings → Termux bridge.
+  login
+        Sign in to Freebuff from Termux with the local DNS fix proxy.
+        Use this command instead of "freebuff login" on Android.
   run [--once]
         Poll Harbor for Freebuff tasks and run them in tmux. When DeepAI is
         installed, also syncs the DeepAI server, sign-in token, and chats.
@@ -1477,6 +1603,10 @@ async function main() {
   if (command === 'doctor' || command === 'status') {
     const ok = await cmdDoctor(args);
     if (!ok) process.exitCode = 1;
+    return;
+  }
+  if (command === 'login') {
+    await cmdLogin();
     return;
   }
   if (command === 'run') {

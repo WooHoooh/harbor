@@ -43,12 +43,21 @@ Freebuff binary on ARM64 phones.
 ```sh
 npm install -g @mbanucu/freebuff
 freebuff --version
-freebuff login
+curl -fsSL https://raw.githubusercontent.com/WooHoooh/harbor/main/termux/harbor-termux-bridge.mjs -o ~/harbor-termux-bridge.mjs
+node ~/harbor-termux-bridge.mjs login
 ```
 
-`freebuff login` opens a browser link. Sign in with your Freebuff account, then
-return to Termux. Run `freebuff` once, wait for the prompt
-`Enter a coding task or / for commands`, and press `Ctrl+C` to exit that test.
+On Android, use `node ~/harbor-termux-bridge.mjs login`, not plain
+`freebuff login`. The Freebuff CLI for Termux is a Bun (musl) binary. It reads
+`/etc/resolv.conf` for DNS, but Android has no such file. So plain
+`freebuff login` fails with `getaddrinfo EAI_AGAIN freebuff.com`, while `curl`
+and Node (which use Android's DNS) work. The helper `login` command starts a
+small local proxy in Node and points Freebuff at it. The helper `run` command
+uses the same proxy for Freebuff tasks.
+
+`login` opens a browser link. Sign in with your Freebuff account, then return
+to Termux. Do not run Freebuff directly in Termux without the proxy; it will
+fail to reach the network.
 
 Alternative: the `freebuff-native` package from the MBanucu APT repository
 (`https://github.com/MBanucu/freebuff-native-termux`). Both routes are
@@ -67,18 +76,20 @@ community work, not official Freebuff support. Only ARM64 phones work, and
    ```sh
    pkg install -y nodejs tmux curl proot-distro
    npm install -g @mbanucu/freebuff
-   freebuff login
    curl -fsSL https://raw.githubusercontent.com/WooHoooh/harbor/main/termux/harbor-termux-bridge.mjs -o ~/harbor-termux-bridge.mjs
+   node ~/harbor-termux-bridge.mjs login
    node ~/harbor-termux-bridge.mjs setup --token <YOUR_TOKEN>
    node ~/harbor-termux-bridge.mjs deepai install
    termux-wake-lock
    node ~/harbor-termux-bridge.mjs run
    ```
 
-   `freebuff login` waits for a browser sign-in. Finish it, press Enter to return
-   to Termux, and let the rest of the commands run. `deepai install` is optional
-   if you only want Freebuff; skip that line to save storage. It downloads about
-   470 MB and can take several minutes on Wi-Fi.
+   In the Harbor list, replace `freebuff login` with
+   `node ~/harbor-termux-bridge.mjs login`, and run the `curl` download line
+   before it. `login` waits for a browser sign-in. Finish it, press Enter to
+   return to Termux, and let the rest of the commands run. `deepai install` is
+   optional if you only want Freebuff; skip that line to save storage. It
+   downloads about 470 MB and can take several minutes on Wi-Fi.
 
 5. `setup` saves the config in `~/.config/harbor-termux-bridge.json` and checks
    node, tmux, Freebuff, and Harbor. The first `doctor` check can warn that
