@@ -25,7 +25,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.4';
+const HELPER_VERSION = '1.1.5';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -275,8 +275,13 @@ function ask(question) {
 }
 
 function cleanBridgeToken(value) {
-  let text = String(value == null ? '' : value).trim();
-  text = text.replace(/^Bearer\s+/i, '').trim();
+  const raw = String(value == null ? '' : value).trim();
+  // Phone paste can bring extra text (for example the next command on the
+  // same line, or a line break inside the token). Find the 64-character
+  // token in that paste before falling back to the whole text.
+  const direct = raw.match(/[a-fA-F0-9]{64}/);
+  if (direct) return direct[0].toLowerCase();
+  let text = raw.replace(/^Bearer\s+/i, '').trim();
   for (;;) {
     const before = text;
     const pair = text.length >= 2 ? [text[0], text[text.length - 1]] : ['', ''];
@@ -285,7 +290,10 @@ function cleanBridgeToken(value) {
     }
     if (text === before) break;
   }
-  return text.replace(/[\s\u200b-\u200d\ufeff]+/g, '').toLowerCase();
+  const joined = text.replace(/[\s\u200b-\u200d\ufeff]+/g, '').toLowerCase();
+  const split = joined.match(/[a-f0-9]{64}/);
+  if (split) return split[0];
+  return joined;
 }
 
 function isValidBridgeToken(token) {
@@ -1324,17 +1332,30 @@ async function cmdSetup(args) {
   if (args.freebuff) next.freebuff = args.freebuff;
   if (args.tmux) next.tmux = args.tmux;
   let rawToken = args.token;
+  let token = rawToken === undefined ? undefined : cleanBridgeToken(rawToken);
   if (rawToken === undefined && process.stdin.isTTY) {
     const keepHint = next.token ? ' (press Enter to keep the saved token)' : '';
-    rawToken = await ask(`Paste the Termux bridge token from Harbor Settings${keepHint}: `);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const answer = await ask(`Paste the Termux bridge token from Harbor Settings${keepHint}: `);
+      if (!answer) {
+        if (next.token) { token = next.token; break; }
+        console.log('[harbor-termux] No token entered. Copy it in Harbor Settings → Termux bridge, then paste it here.');
+        continue;
+      }
+      const cleaned = cleanBridgeToken(answer);
+      if (isValidBridgeToken(cleaned)) { token = cleaned; break; }
+      console.log(`[harbor-termux] That token has ${cleaned.length} characters. A bridge token has 64 characters: only 0-9 and a-f. Paste it again, or press Ctrl+C and run setup later.`);
+    }
+    if (!isValidBridgeToken(token)) {
+      throw new Error('A valid bridge token is required. In Harbor, open Settings → Termux bridge, tap Copy token, then run setup again.');
+    }
   }
   if (rawToken !== undefined && String(rawToken).trim() !== '') {
-    const token = cleanBridgeToken(rawToken);
     if (!isValidBridgeToken(token)) {
       throw new Error(`That token has ${token.length} characters. A bridge token has 64 characters: only 0-9 and a-f. In Harbor, open Settings → Termux bridge, tap Copy token, then run setup again. Do not add < > or quotes.`);
     }
-    next.token = token;
   }
+  if (token !== undefined) next.token = token;
   if (!next.token) throw new Error('A bridge token is required. Copy it from Harbor Settings → Termux bridge.');
   saveConfig(next);
   console.log(`Saved ${CONFIG_PATH}`);

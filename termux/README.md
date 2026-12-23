@@ -101,7 +101,9 @@ community work, not official Freebuff support. Only ARM64 phones work, and
 
 If you prefer to enter the token by hand, run
 `node ~/harbor-termux-bridge.mjs setup` without `--token` and paste it when
-asked.
+asked. Paste only the token, then press Enter. Run `run` on the next prompt.
+If extra text comes with the paste, the helper uses the 64-character token
+inside it. If the token is still wrong, `setup` asks again.
 
 ## 4. Start a Freebuff task from Harbor
 
