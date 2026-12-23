@@ -96,7 +96,8 @@ community work, not official Freebuff support. Only ARM64 phones work, and
    Harbor is unreachable if the Harbor app is closed; open the app and it will
    connect.
 6. Leave `run` going in Termux. Harbor Settings → Termux bridge now shows
-   **Connected**.
+   **Connected**. If it still shows **Not connected**, wait 15 seconds and tap
+   **Refresh** in that section. Harbor does not update this status by itself.
 
 If you prefer to enter the token by hand, run
 `node ~/harbor-termux-bridge.mjs setup` without `--token` and paste it when
@@ -217,6 +218,8 @@ Limits for DeepAI on the phone:
   with it.
 - **New token** in Harbor Settings invalidates the old token. Copy the setup
   commands again and run `setup` in Termux after you rotate the token.
+- If a task failed with "The Freebuff task timed out" while the helper was
+  offline, start the helper first, then send the task again.
 - If `setup` says Harbor rejected the token, do not include `<` or `>` around
   the token. In Harbor, open **Settings → Termux bridge**, tap **New token**,
   then tap **Copy token**. In Termux run `node ~/harbor-termux-bridge.mjs setup`

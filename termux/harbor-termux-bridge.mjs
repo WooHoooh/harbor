@@ -25,7 +25,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.3';
+const HELPER_VERSION = '1.1.4';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -320,25 +320,68 @@ function resolveExecutable(value, fallback) {
   return findOnPath(spec) || findOnPath(fallback) || null;
 }
 
+// Run a tool without blocking the event loop. The helper must keep the Harbor
+// poll and heartbeat alive while slow proot, DeepAI, or tmux commands run.
 function runProcess(file, args, options = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawnSync(file, args, {
-      encoding: 'utf8',
-      timeout: options.timeoutMs === 0 ? 0 : (options.timeoutMs || 15000),
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-      input: options.input,
+    const timeoutMs = options.timeoutMs === 0 ? 0 : (options.timeoutMs || 15000);
+    const maxBuffer = 8 * 1024 * 1024;
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    let timer = null;
+    let killTimer = null;
+    const child = spawn(file, args, {
       cwd: options.cwd,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const timedOut = Boolean(child.error && child.error.code === 'ETIMEDOUT');
-    resolve({
-      code: child.status,
-      stdout: String(child.stdout || ''),
-      stderr: String(child.stderr || (child.error && !timedOut ? child.error.message : '') || ''),
-      timedOut,
-      elapsedMs: Date.now() - started,
+    const finish = (code, fallbackError) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      resolve({
+        code: typeof code === 'number' ? code : null,
+        stdout,
+        stderr: stderr || fallbackError || '',
+        timedOut,
+        elapsedMs: Date.now() - started,
+      });
+    };
+    const kill = () => {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    };
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        kill();
+        killTimer = setTimeout(() => finish(null, 'process timed out'), 4000);
+        killTimer.unref?.();
+      }, timeoutMs);
+    }
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      if (stdout.length < maxBuffer) stdout += chunk;
+      else { kill(); finish(null, 'output limit reached'); }
     });
+    child.stderr.on('data', (chunk) => {
+      if (stderr.length < maxBuffer) stderr += chunk;
+      else { kill(); finish(null, 'output limit reached'); }
+    });
+    child.on('error', (error) => {
+      finish(null, cleanText(error && error.message ? error.message : error, 200));
+    });
+    child.on('close', (code) => {
+      finish(code, timedOut ? 'process timed out' : '');
+    });
+    try {
+      if (options.input != null) child.stdin.write(options.input);
+      child.stdin.end();
+    } catch { /* stdin closed */ }
   });
 }
 
