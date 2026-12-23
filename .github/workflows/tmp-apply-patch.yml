@@ -1,0 +1,25 @@
+name: tmp-apply-patch
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        required: true
+      patch:
+        required: true
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "${{ inputs.patch }}" | base64 -d | gunzip > /tmp/patch.diff
+          git apply --whitespace=nowarn /tmp/patch.diff
+          git add -A
+          git commit -m "${{ inputs.message }}"
+          git push
