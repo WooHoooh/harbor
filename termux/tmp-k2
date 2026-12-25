@@ -1,0 +1,44 @@
+  DeepAI server on `127.0.0.1:3773`.
+- Harbor shows DeepAI chats and Live agents from the synced SQLite snapshot.
+  DeepAI's own state stays in proot.
+- Freebuff tasks from Harbor (+ Agents -> Freebuff -> Run on Termux) are queued
+  to the helper. The helper types the task into Freebuff CLI in tmux with the
+  DNS proxy.
+
+## Harbor repo map (for code changes)
+
+Repo: https://github.com/WooHoooh/harbor (fork of prsevend/harbor).
+
+- `termux/harbor-termux-bridge.mjs`: phone helper source.
+- `termux/README.md`: phone setup steps.
+- `termux/DEEPAI-KNOWLEDGE.md`: this file.
+- `server.mjs`: Harbor HTTP server, auth, `/api/termux/*`, chat endpoints.
+- `termux-bridge.mjs`: Harbor-side bridge state, DeepAI sync, folder requests.
+- `conversations.mjs`: chat send for DeepAI, Freebuff and custom providers.
+  DeepAI messages are limited to 8000 characters.
+- `spawn.mjs`: + Agents spawn for DeepAI and Freebuff.
+- `collectors/*.mjs`: read agent state (DeepAI, Freebuff, live agents, usage).
+- `public/app.js`, `public/styles.css`: Harbor UI.
+- `android/`: APK wrapper (`MainActivity.kt` WebView, `HarborFiles.kt`,
+  `HarborRuntime.kt` embedded Node). APK builds with GitHub Actions workflow
+  `.github/workflows/android-apk.yml`.
+- `skills/harbor/scripts/deepai-swarm.mjs`: helper that talks to the DeepAI MCP
+  and maps Harbor chat folders to `/root/HarborChats` on Termux.
+- `test/*.test.mjs`: `node --test` tests.
+
+## Limits and facts on this device
+
+- DeepAI runs inside proot. It can read and write `/root/HarborChats/...` and
+  `/root/.deepai-code/...`. It cannot edit the Harbor APK, Harbor app storage,
+  or Termux files directly.
+- Harbor source changes and APK builds happen outside the tablet (for example
+  in a cloud workspace or on a PC). A helper-only change needs only a new helper
+  file in Termux. A UI change needs a new APK.
+- One Freebuff task at a time. The helper must run for Freebuff tasks and for
+  DeepAI sync. If it stops for about 45 seconds, Harbor marks the running task
+  failed.
+- Harbor does not read Termux private storage. It only gets status, output
+  tails, and the DeepAI state snapshot over loopback.
+- The phone cannot be tested from the cloud. Tested against a real DeepAI Code
+  0.3.61 server on Linux: pairing token mint and verify, `deepai check`,
+  `deepai open`, `deepai knowledge`. Still to check on the device: DeepAI

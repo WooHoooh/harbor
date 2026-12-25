@@ -1,0 +1,8 @@
+  replies in Harbor Chat, DeepAI agents, Freebuff replies, and real account
+  usage.
+
+## Your own knowledge
+
+Put notes for the user's own projects (for example AltFlow) in this file or in
+the `AGENTS.md` of that project's chat folder. DeepAI reads the chat folder's
+`AGENTS.md` at the start of each turn.
