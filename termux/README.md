@@ -155,12 +155,20 @@ and no PC:
 
 3. In Harbor, open **Settings → Termux bridge**. When the **DeepAI sign-in**
    button shows, tap **Open DeepAI sign-in**. Sign in to your DeepAI account in
-   the phone browser, then return to Harbor. Wait a few seconds until
-   **DeepAI account** says **Signed in**.
+   the phone browser, then return to Harbor and tap **Refresh**. Wait a few
+   seconds until **DeepAI account** says **Signed in**.
 
-   If the link has expired, run `node ~/harbor-termux-bridge.mjs deepai stop`,
-   then `deepai start`. Copy the new pairing link from the output, or refresh
-   Harbor Settings.
+   The sign-in link has a one-time token and expires after about 20 minutes.
+   If the DeepAI page says **Invalid pairing token**, the link is old or was
+   already used. Run this in Termux to make a new link, then open the new link:
+
+   ```sh
+   node ~/harbor-termux-bridge.mjs deepai pair
+   ```
+
+   Or tap **Refresh** in Harbor Settings, then **Open DeepAI sign-in** again.
+   The DeepAI pairing token is a short code of 12 letters and digits. Do not
+   paste the Harbor **Bridge token** (64 characters) on the DeepAI page.
 
 4. Use DeepAI in Harbor:
    - **Chat**: choose **DeepAI** and a model, then write a message.
