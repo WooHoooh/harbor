@@ -25,7 +25,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.6';
+const HELPER_VERSION = '1.1.7';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -462,6 +462,8 @@ const deepAiCache = {
   auth: null,
   pairing: null,
   pairingFailedAt: 0,
+  mintVerified: false,
+  mintError: '',
   dbSig: null,
   syncBusy: false,
   doneFolders: new Set(),
@@ -573,7 +575,7 @@ function deepAiPairBase(layout) {
   return `http://127.0.0.1:${layout.port}`;
 }
 
-async function mintDeepAiPairingUrl(config) {
+async function mintDeepAiPairingUrl(config, options = {}) {
   const layout = deepAiLayout(config);
   const proot = resolveExecutable(config.deepaiProotDistro, 'proot-distro');
   if (!proot) throw new Error('proot-distro was not found. Run in Termux: pkg install -y proot-distro');
@@ -581,7 +583,8 @@ async function mintDeepAiPairingUrl(config) {
   const deepaiDir = `${innerHome}/.deepai-code`;
   const base = deepAiPairBase(layout);
   const ttl = `${Math.round(DEEPAI_PAIR_TTL_MS / 60000)}m`;
-  const innerCmd = `export ELECTRON_RUN_AS_NODE=1 T3CODE_HOME=${shellQuote(deepaiDir)}; exec ${shellQuote(layout.appExe)} ${shellQuote(layout.binMjs)} auth pairing create --json --label harbor-signin --ttl ${ttl}`;
+  const label = options.label || 'harbor-signin';
+  const innerCmd = `export ELECTRON_RUN_AS_NODE=1 T3CODE_HOME=${shellQuote(deepaiDir)}; exec ${shellQuote(layout.appExe)} ${shellQuote(layout.binMjs)} auth pairing create --json --label ${shellQuote(label)} --ttl ${ttl}`;
   const cli = await runProcess(proot, ['login', layout.distro, '--', 'bash', '-lc', innerCmd], { timeoutMs: 60000 });
   if (cli.code !== 0) {
     throw new Error(`DeepAI sign-in link failed (exit ${cli.code}): ${cleanText(cli.stderr || cli.stdout, 180)}`);
@@ -594,7 +597,41 @@ async function mintDeepAiPairingUrl(config) {
   const expiresAt = issued && typeof issued.expiresAt === 'string' && Number.isFinite(Date.parse(issued.expiresAt))
     ? Date.parse(issued.expiresAt)
     : Date.now() + DEEPAI_PAIR_TTL_MS;
-  return { url: url.toString(), expiresAt };
+  return { url: url.toString(), expiresAt, credential };
+}
+
+// Ask the running server to accept a token. This uses the same request as
+// DeepAI's /pair page. A token works only once, so this token is a probe and
+// is thrown away after the check.
+async function verifyDeepAiPairingCredential(config, credential) {
+  const base = deepAiPairBase(deepAiLayout(config));
+  let response;
+  try {
+    response = await fetch(`${base}/api/auth/browser-session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ credential }),
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch (error) {
+    return { ok: false, status: 0, detail: cleanText(error && error.message ? error.message : error, 160) };
+  }
+  const body = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(body); } catch { /* keep raw body */ }
+  if (response.ok && parsed && parsed.authenticated === true) return { ok: true, status: response.status, detail: '' };
+  const reason = parsed && typeof parsed.reason === 'string' ? parsed.reason : (parsed && typeof parsed._tag === 'string' ? parsed._tag : body);
+  return { ok: false, status: response.status, detail: cleanText(reason || body, 160) };
+}
+
+async function probeDeepAiPairing(config) {
+  const probe = await mintDeepAiPairingUrl(config, { label: 'harbor-check' });
+  const check = await verifyDeepAiPairingCredential(config, probe.credential);
+  if (!check.ok) {
+    const why = check.status ? `HTTP ${check.status}${check.detail ? ` ${check.detail}` : ''}` : check.detail;
+    throw new Error(`DeepAI server rejected the new sign-in token (${why || 'no answer'}).`);
+  }
+  return true;
 }
 
 async function freshDeepAiPairingUrl(config) {
@@ -609,13 +646,20 @@ async function freshDeepAiPairingUrl(config) {
     return cached && cached.base === base && cached.expiresAt - now > 60 * 1000 ? cached.url : '';
   }
   try {
+    if (!deepAiCache.mintVerified) {
+      await probeDeepAiPairing(config);
+      deepAiCache.mintVerified = true;
+    }
     const minted = await mintDeepAiPairingUrl(config);
     deepAiCache.pairing = { ...minted, base, mintedAt: now };
     deepAiCache.pairingFailedAt = 0;
+    deepAiCache.mintError = '';
     return minted.url;
   } catch (error) {
     deepAiCache.pairingFailedAt = now;
-    debug('deepai sign-in link failed', error && error.message ? error.message : error);
+    const message = error && error.message ? error.message : String(error);
+    deepAiCache.mintError = `DeepAI sign-in link: ${message}`;
+    debug('deepai sign-in link failed', message);
     return cached && cached.base === base && cached.expiresAt - now > 60 * 1000 ? cached.url : '';
   }
 }
@@ -834,9 +878,13 @@ async function deepAiSyncOnce(config) {
       }
       if (status.running && status.origin && !status.authenticated) {
         status.pairingUrl = await freshDeepAiPairingUrl(config);
+        const note = deepAiCache.mintError || '';
+        if (note) status.error = status.error ? `${status.error} ${note}` : note;
       } else {
         status.pairingUrl = '';
         deepAiCache.pairing = null;
+        deepAiCache.mintVerified = false;
+        deepAiCache.mintError = '';
       }
       deepAiCache.status = status;
     }
@@ -1535,6 +1583,45 @@ async function cmdDeepAi(args) {
     return status.running ? 0 : 1;
   }
 
+  if (sub === 'check') {
+    const status = await deepAiProbe(config);
+    const lines = [
+      `DeepAI sign-in check (helper ${HELPER_VERSION})`,
+      `  installed: ${status.installed ? 'yes' : 'no'}`,
+      `  server: ${status.running ? `running (v${status.version || '?'})` : 'not running'}`,
+      `  signed in: ${status.authenticated ? 'yes' : 'no'}`,
+      `  data folder: ${layout.baseDir}`,
+      `  database file: ${fs.existsSync(layout.dbFile) ? 'yes' : 'no'}`,
+    ];
+    if (!status.running) {
+      lines.push('  start it first: node ~/harbor-termux-bridge.mjs deepai start');
+      console.log(lines.join('\n'));
+      return 1;
+    }
+    if (status.authenticated) {
+      lines.push('  DeepAI account is already signed in.');
+      console.log(lines.join('\n'));
+      return 0;
+    }
+    try {
+      const probe = await mintDeepAiPairingUrl(config, { label: 'harbor-check' });
+      lines.push('  new token made: yes');
+      const check = await verifyDeepAiPairingCredential(config, probe.credential);
+      if (check.ok) {
+        lines.push('  server accepts new token: yes');
+        deepAiCache.mintVerified = true;
+        deepAiCache.mintError = '';
+      } else {
+        const why = check.status ? `HTTP ${check.status}${check.detail ? ` ${check.detail}` : ''}` : check.detail;
+        lines.push(`  server accepts new token: no (${why || 'no answer'})`);
+      }
+    } catch (error) {
+      lines.push(`  new token made: no (${cleanText(error && error.message ? error.message : error, 220)})`);
+    }
+    console.log(lines.join('\n'));
+    return 0;
+  }
+
   if (sub === 'install') {
     const proot = resolveExecutable(config.deepaiProotDistro, 'proot-distro');
     if (!layout.rootfs) {
@@ -1587,18 +1674,22 @@ test -x "/opt/DeepAI Code/deepai-code"`;
       try {
         let url = '';
         if (sub === 'pair') {
+          await probeDeepAiPairing(config);
           const minted = await mintDeepAiPairingUrl(config);
           deepAiCache.pairing = { ...minted, base: deepAiPairBase(layout), mintedAt: Date.now() };
           deepAiCache.pairingFailedAt = 0;
+          deepAiCache.mintVerified = true;
+          deepAiCache.mintError = '';
           url = minted.url;
         } else {
           url = await freshDeepAiPairingUrl(config);
         }
         if (url) {
-          console.log(`Open this link on the phone to sign in to DeepAI. It works once and expires in about ${Math.round(DEEPAI_PAIR_TTL_MS / 60000)} minutes:`);
+          console.log(`Open this link in the phone browser to sign in to DeepAI. It works once and expires in about ${Math.round(DEEPAI_PAIR_TTL_MS / 60000)} minutes:`);
           console.log(url);
+          console.log('Do not paste this link into the DeepAI pairing token box. Open it in the browser address bar.');
         } else {
-          console.log('Could not make a DeepAI sign-in link now. Run "node ~/harbor-termux-bridge.mjs deepai pair" to try again.');
+          console.log('Could not make a DeepAI sign-in link now. Run "node ~/harbor-termux-bridge.mjs deepai check" to see why.');
         }
       } catch (error) {
         console.log(`Could not make a DeepAI sign-in link: ${cleanText(error && error.message ? error.message : error, 200)}`);
@@ -1617,7 +1708,7 @@ test -x "/opt/DeepAI Code/deepai-code"`;
     return 0;
   }
 
-  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status`);
+  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status | pair | check`);
 }
 
 async function cmdLogin() {
@@ -1747,9 +1838,10 @@ Commands:
   deepai install
         Install proot Ubuntu and the official DeepAI Code ARM64 app, then
         enable the DeepAI server.
-  deepai start | stop | status | pair
+  deepai start | stop | status | pair | check
         Start, stop, or check the DeepAI Code server on 127.0.0.1:3773.
         "pair" prints the browser link to sign in to your DeepAI account.
+        "check" tests if the server accepts new sign-in tokens.
   doctor [--json]
         Check node, tmux, freebuff, DeepAI (when enabled), the config,
         and the Harbor connection.

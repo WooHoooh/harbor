@@ -159,16 +159,23 @@ and no PC:
    seconds until **DeepAI account** says **Signed in**.
 
    The sign-in link has a one-time token and expires after about 20 minutes.
+   Open the link in the phone browser. If you copy the link, paste it in the
+   browser address bar. Do not paste the link in the DeepAI pairing token box.
+   The DeepAI pairing token is a short code of 12 letters and digits. Do not
+   paste the Harbor **Bridge token** (64 characters) on the DeepAI page.
+
    If the DeepAI page says **Invalid pairing token**, the link is old or was
-   already used. Run this in Termux to make a new link, then open the new link:
+   already used. Run this in Termux to test the pairing setup and make a new
+   link, then open the new link:
 
    ```sh
+   node ~/harbor-termux-bridge.mjs deepai check
    node ~/harbor-termux-bridge.mjs deepai pair
    ```
 
+   `deepai check` prints no tokens. It shows if the new link works on this
+   phone. If it says `server accepts new token: no`, report that line.
    Or tap **Refresh** in Harbor Settings, then **Open DeepAI sign-in** again.
-   The DeepAI pairing token is a short code of 12 letters and digits. Do not
-   paste the Harbor **Bridge token** (64 characters) on the DeepAI page.
 
 4. Use DeepAI in Harbor:
    - **Chat**: choose **DeepAI** and a model, then write a message.
@@ -182,6 +189,7 @@ Check or control the server:
 
 ```sh
 node ~/harbor-termux-bridge.mjs deepai status
+node ~/harbor-termux-bridge.mjs deepai check
 node ~/harbor-termux-bridge.mjs deepai start
 node ~/harbor-termux-bridge.mjs deepai stop
 node ~/harbor-termux-bridge.mjs deepai pair
