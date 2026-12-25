@@ -165,16 +165,20 @@ and no PC:
    paste the Harbor **Bridge token** (64 characters) on the DeepAI page.
 
    If the DeepAI page says **Invalid pairing token**, the link is old or was
-   already used. Run this in Termux to test the pairing setup and make a new
-   link, then open the new link:
+   already used. Run this in Termux to test the pairing setup and open a new
+   link in the phone browser:
 
    ```sh
    node ~/harbor-termux-bridge.mjs deepai check
-   node ~/harbor-termux-bridge.mjs deepai pair
+   node ~/harbor-termux-bridge.mjs deepai open
    ```
 
    `deepai check` prints no tokens. It shows if the new link works on this
    phone. If it says `server accepts new token: no`, report that line.
+   `deepai open` makes a new link, checks it, and opens it in the phone
+   browser. Do not type the 12-character token by hand. If the browser does
+   not open, copy the link that `deepai open` prints into the browser address
+   bar. `deepai pair` prints the link without opening it.
    Or tap **Refresh** in Harbor Settings, then **Open DeepAI sign-in** again.
 
 4. Use DeepAI in Harbor:
@@ -192,6 +196,7 @@ node ~/harbor-termux-bridge.mjs deepai status
 node ~/harbor-termux-bridge.mjs deepai check
 node ~/harbor-termux-bridge.mjs deepai start
 node ~/harbor-termux-bridge.mjs deepai stop
+node ~/harbor-termux-bridge.mjs deepai open
 node ~/harbor-termux-bridge.mjs deepai pair
 ```
 

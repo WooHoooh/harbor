@@ -25,7 +25,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.7';
+const HELPER_VERSION = '1.1.8';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -1576,7 +1576,7 @@ async function cmdDeepAi(args) {
       `  signed in: ${status.authenticated ? 'yes' : 'no'}`,
       `  workspace: ${layout.workspace}`,
     ];
-    if (status.running && !status.authenticated) lines.push('  sign-in link: run "node ~/harbor-termux-bridge.mjs deepai pair" to make a new link');
+    if (status.running && !status.authenticated) lines.push('  sign-in: run "node ~/harbor-termux-bridge.mjs deepai open" to open a new link in the browser');
     if (status.error) lines.push(`  error: ${status.error}`);
     console.log(lines.join('\n'));
     if (args.json) console.log(JSON.stringify(status, null, 2));
@@ -1665,7 +1665,7 @@ test -x "/opt/DeepAI Code/deepai-code"`;
     return 0;
   }
 
-  if (sub === 'start' || sub === 'pair' || sub === 'restart') {
+  if (sub === 'start' || sub === 'pair' || sub === 'open' || sub === 'restart') {
     const status = await ensureDeepAiServer(config);
     console.log(`DeepAI Code server is running at ${status.origin || `http://127.0.0.1:${layout.port}`}${status.version ? ` (v${status.version})` : ''}.`);
     if (status.authenticated) {
@@ -1673,7 +1673,7 @@ test -x "/opt/DeepAI Code/deepai-code"`;
     } else {
       try {
         let url = '';
-        if (sub === 'pair') {
+        if (sub === 'pair' || sub === 'open') {
           await probeDeepAiPairing(config);
           const minted = await mintDeepAiPairingUrl(config);
           deepAiCache.pairing = { ...minted, base: deepAiPairBase(layout), mintedAt: Date.now() };
@@ -1688,6 +1688,19 @@ test -x "/opt/DeepAI Code/deepai-code"`;
           console.log(`Open this link in the phone browser to sign in to DeepAI. It works once and expires in about ${Math.round(DEEPAI_PAIR_TTL_MS / 60000)} minutes:`);
           console.log(url);
           console.log('Do not paste this link into the DeepAI pairing token box. Open it in the browser address bar.');
+          if (sub === 'open') {
+            const opener = resolveExecutable('termux-open-url', 'termux-open-url');
+            if (!opener) {
+              console.log('Could not open the browser automatically: termux-open-url was not found. Copy the link above into the browser address bar.');
+            } else {
+              const opened = await runProcess(opener, [url], { timeoutMs: 15000 });
+              if (opened.code === 0) {
+                console.log('The phone browser is open now. Finish the DeepAI sign-in there, then return to Harbor and tap Refresh.');
+              } else {
+                console.log(`Could not open the browser automatically (${cleanText(opened.stderr || opened.stdout, 140) || `exit ${opened.code}`}). Copy the link above into the browser address bar.`);
+              }
+            }
+          }
         } else {
           console.log('Could not make a DeepAI sign-in link now. Run "node ~/harbor-termux-bridge.mjs deepai check" to see why.');
         }
@@ -1708,7 +1721,7 @@ test -x "/opt/DeepAI Code/deepai-code"`;
     return 0;
   }
 
-  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status | pair | check`);
+  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status | open | pair | check`);
 }
 
 async function cmdLogin() {
@@ -1838,8 +1851,9 @@ Commands:
   deepai install
         Install proot Ubuntu and the official DeepAI Code ARM64 app, then
         enable the DeepAI server.
-  deepai start | stop | status | pair | check
+  deepai start | stop | status | open | pair | check
         Start, stop, or check the DeepAI Code server on 127.0.0.1:3773.
+        "open" makes a new sign-in link and opens it in the phone browser.
         "pair" prints the browser link to sign in to your DeepAI account.
         "check" tests if the server accepts new sign-in tokens.
   doctor [--json]
