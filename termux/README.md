@@ -181,7 +181,24 @@ and no PC:
    bar. `deepai pair` prints the link without opening it.
    Or tap **Refresh** in Harbor Settings, then **Open DeepAI sign-in** again.
 
-4. Use DeepAI in Harbor:
+4. Give DeepAI the Harbor working notes. This step is optional but
+   recommended. It saves the notes as `AGENTS.md` inside proot so DeepAI reads
+   them in every new chat:
+
+   ```sh
+   node ~/harbor-termux-bridge.mjs deepai knowledge
+   ```
+
+   The notes come from `termux/DEEPAI-KNOWLEDGE.md` in this repository. They
+   cover the phone setup, the helper commands, the sign-in steps and the
+   limits. To use your own notes, save them as a text file in Termux and run
+   `node ~/harbor-termux-bridge.mjs deepai knowledge --file ~/my-notes.md`, or
+   pass a link with `--url`. DeepAI reads the notes from its global
+   instruction files and from the `AGENTS.md` in each DeepAI chat folder. The
+   helper also adds the notes to new DeepAI chat folders. Start a new chat
+   after you change the notes.
+
+5. Use DeepAI in Harbor:
    - **Chat**: choose **DeepAI** and a model, then write a message.
    - **+ Agents → DeepAI**: set the goal and agent count, then run. Harbor
      creates a chat folder under `HarborChats`, and the helper makes the same
@@ -198,6 +215,7 @@ node ~/harbor-termux-bridge.mjs deepai start
 node ~/harbor-termux-bridge.mjs deepai stop
 node ~/harbor-termux-bridge.mjs deepai open
 node ~/harbor-termux-bridge.mjs deepai pair
+node ~/harbor-termux-bridge.mjs deepai knowledge
 ```
 
 How it works: the helper starts the real DeepAI Code app as a headless server

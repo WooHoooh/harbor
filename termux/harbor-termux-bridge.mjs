@@ -25,7 +25,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
-const HELPER_VERSION = '1.1.8';
+const HELPER_VERSION = '1.1.9';
 const CONFIG_PATH = process.env.HARBOR_TERMUX_CONFIG || path.join(os.homedir(), '.config', 'harbor-termux-bridge.json');
 const DEFAULT_URL = 'http://127.0.0.1:5573';
 const MAX_POLL_WAIT_MS = 25000;
@@ -457,6 +457,11 @@ const DEEPAI_SESSION = 'harbor-deepai-server';
 const DEEPAI_MCP_SCOPES = ['orchestration:read', 'orchestration:operate', 'settings:write', 'source-control:write'];
 const DEEPAI_PAIR_TTL_MS = 20 * 60 * 1000;
 const DEEPAI_PAIR_REFRESH_MS = 5 * 60 * 1000;
+const DEEPAI_KNOWLEDGE_URL = 'https://raw.githubusercontent.com/WooHoooh/harbor/main/termux/DEEPAI-KNOWLEDGE.md';
+const DEEPAI_KNOWLEDGE_MAX_BYTES = 50000;
+const DEEPAI_KNOWLEDGE_SOFT_MAX_BYTES = 64000;
+const DEEPAI_KNOWLEDGE_START = '<!-- harbor-knowledge:start -->';
+const DEEPAI_KNOWLEDGE_END = '<!-- harbor-knowledge:end -->';
 const deepAiCache = {
   status: null,
   auth: null,
@@ -662,6 +667,98 @@ async function freshDeepAiPairingUrl(config) {
     debug('deepai sign-in link failed', message);
     return cached && cached.base === base && cached.expiresAt - now > 60 * 1000 ? cached.url : '';
   }
+}
+
+// DeepAI Code reads AGENTS.md for standing instructions: in the chat folder it
+// works in, and in its global instruction files. The desktop Harbor installer
+// keeps the same global files in sync. Save the Harbor working notes there so
+// DeepAI starts each new chat with the same context.
+function deepAiKnowledgeTargets(layout) {
+  const home = path.join(layout.rootfs, layout.homeRel);
+  const chatRoot = path.join(layout.workspaceHost, 'deepai');
+  const targets = [
+    path.join(home, '.agents', 'AGENTS.md'),
+    path.join(home, '.deepai-code', 'userdata', 'deepai', 'opencode', 'AGENTS.md'),
+    path.join(home, '.deepai-code', 'userdata', 'deepai', 'pi', 'deepai', 'AGENTS.md'),
+  ];
+  try {
+    for (const entry of fs.readdirSync(chatRoot, { withFileTypes: true })) {
+      if (entry.isDirectory()) targets.push(path.join(chatRoot, entry.name, 'AGENTS.md'));
+    }
+  } catch { /* no chat folders yet */ }
+  return targets;
+}
+
+function mergeDeepAiKnowledge(existing, content) {
+  const block = `${DEEPAI_KNOWLEDGE_START}\n${content.trim()}\n${DEEPAI_KNOWLEDGE_END}`;
+  const text = String(existing || '');
+  const start = text.indexOf(DEEPAI_KNOWLEDGE_START);
+  const end = text.indexOf(DEEPAI_KNOWLEDGE_END);
+  if (start >= 0 && end > start) {
+    const before = text.slice(0, start).replace(/\s+$/, '');
+    const after = text.slice(end + DEEPAI_KNOWLEDGE_END.length).replace(/^\s+/, '');
+    return `${[before, block, after].filter(Boolean).join('\n\n')}\n`;
+  }
+  const trimmed = text.trim();
+  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+}
+
+function writeDeepAiKnowledge(file, content) {
+  let existing = '';
+  try { existing = fs.readFileSync(file, 'utf8'); } catch { existing = ''; }
+  const next = mergeDeepAiKnowledge(existing, content);
+  const bytes = Buffer.byteLength(next);
+  if (existing === next) return { changed: false, bytes };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.harbor-tmp-${process.pid}`;
+  fs.writeFileSync(tmp, next, { mode: 0o644 });
+  fs.renameSync(tmp, file);
+  return { changed: true, bytes };
+}
+
+function validateDeepAiKnowledge(text) {
+  const value = String(text || '').trim();
+  if (!value) throw new Error('The knowledge file is empty.');
+  const bytes = Buffer.byteLength(value);
+  if (bytes > DEEPAI_KNOWLEDGE_MAX_BYTES) {
+    throw new Error(`The knowledge file is too large (${bytes} bytes; limit ${DEEPAI_KNOWLEDGE_MAX_BYTES}).`);
+  }
+  return value;
+}
+
+async function readDeepAiKnowledge(args) {
+  if (args && typeof args.file === 'string' && args.file.trim()) {
+    const file = expandHome(args.file.trim());
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (error) {
+      throw new Error(`Could not read the knowledge file: ${cleanText(error && error.message ? error.message : error, 160)}`);
+    }
+    return validateDeepAiKnowledge(text);
+  }
+  const url = (args && typeof args.url === 'string' && args.url.trim()) || DEEPAI_KNOWLEDGE_URL;
+  let parsedUrl;
+  try { parsedUrl = new URL(url); } catch { throw new Error('The knowledge URL is not valid.'); }
+  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+    throw new Error('The knowledge URL must start with http:// or https://.');
+  }
+  let response;
+  try {
+    response = await fetch(parsedUrl, { signal: AbortSignal.timeout(30000) });
+  } catch (error) {
+    throw new Error(`Could not download the knowledge file: ${cleanText(error && error.message ? error.message : error, 160)}`);
+  }
+  if (!response.ok) throw new Error(`Could not download the knowledge file (HTTP ${response.status}).`);
+  return validateDeepAiKnowledge(await response.text());
+}
+
+function deepAiKnowledgeBlock(layout) {
+  const source = path.join(layout.rootfs, layout.homeRel, '.deepai-code', 'userdata', 'deepai', 'opencode', 'AGENTS.md');
+  let text = '';
+  try { text = fs.readFileSync(source, 'utf8'); } catch { return ''; }
+  const start = text.indexOf(DEEPAI_KNOWLEDGE_START);
+  const end = text.indexOf(DEEPAI_KNOWLEDGE_END);
+  if (start < 0 || end <= start) return '';
+  return text.slice(start, end + DEEPAI_KNOWLEDGE_END.length);
 }
 
 function writeDeepAiServeScript(config, layout) {
@@ -946,6 +1043,23 @@ async function deepAiSyncOnce(config) {
       if (!hostPath) continue;
       try {
         fs.mkdirSync(hostPath, { recursive: true });
+        const deepaiRoot = path.join(layout.workspaceHost, 'deepai');
+        const relative = path.relative(deepaiRoot, hostPath);
+        if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+          const block = deepAiKnowledgeBlock(layout);
+          if (block) {
+            const agentsFile = path.join(hostPath, 'AGENTS.md');
+            try {
+              let existing = '';
+              try { existing = fs.readFileSync(agentsFile, 'utf8'); } catch { existing = ''; }
+              if (!existing.includes(DEEPAI_KNOWLEDGE_START)) {
+                fs.writeFileSync(agentsFile, existing.trim() ? `${existing.trim()}\n\n${block}\n` : `${block}\n`, { mode: 0o644 });
+              }
+            } catch (error) {
+              debug('deepai knowledge copy failed', error && error.message ? error.message : error);
+            }
+          }
+        }
         deepAiCache.doneFolders.add(remotePath);
         created += 1;
       } catch (error) {
@@ -1622,6 +1736,27 @@ async function cmdDeepAi(args) {
     return 0;
   }
 
+  if (sub === 'knowledge') {
+    if (!layout.rootfs || !fs.existsSync(layout.rootfs)) {
+      throw new Error('DeepAI Code is not installed in Termux. Run: node ~/harbor-termux-bridge.mjs deepai install');
+    }
+    const content = await readDeepAiKnowledge(args);
+    const targets = deepAiKnowledgeTargets(layout);
+    let changed = 0;
+    let tooBig = 0;
+    for (const file of targets) {
+      const result = writeDeepAiKnowledge(file, content);
+      if (result.changed) changed += 1;
+      if (result.bytes > DEEPAI_KNOWLEDGE_SOFT_MAX_BYTES) tooBig += 1;
+    }
+    console.log(`Harbor knowledge saved for DeepAI (${Buffer.byteLength(content)} bytes).`);
+    console.log(`  AGENTS.md files updated: ${changed} of ${targets.length}`);
+    console.log('  DeepAI reads these notes from its global instruction files and its DeepAI chat folders.');
+    if (tooBig) console.log(`  Warning: ${tooBig} AGENTS.md file(s) are larger than 64 KB. DeepAI can ignore a file that large.`);
+    console.log('Start a new DeepAI chat so DeepAI reads the notes.');
+    return 0;
+  }
+
   if (sub === 'install') {
     const proot = resolveExecutable(config.deepaiProotDistro, 'proot-distro');
     if (!layout.rootfs) {
@@ -1721,7 +1856,7 @@ test -x "/opt/DeepAI Code/deepai-code"`;
     return 0;
   }
 
-  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status | open | pair | check`);
+  throw new Error(`Unknown deepai command "${sub}". Use: deepai install | start | stop | status | open | pair | check | knowledge`);
 }
 
 async function cmdLogin() {
@@ -1851,11 +1986,14 @@ Commands:
   deepai install
         Install proot Ubuntu and the official DeepAI Code ARM64 app, then
         enable the DeepAI server.
-  deepai start | stop | status | open | pair | check
+  deepai start | stop | status | open | pair | check | knowledge
         Start, stop, or check the DeepAI Code server on 127.0.0.1:3773.
         "open" makes a new sign-in link and opens it in the phone browser.
         "pair" prints the browser link to sign in to your DeepAI account.
         "check" tests if the server accepts new sign-in tokens.
+        "knowledge" saves the Harbor working notes as AGENTS.md so DeepAI
+        reads them in every new chat. Add --file PATH or --url URL to use
+        your own notes.
   doctor [--json]
         Check node, tmux, freebuff, DeepAI (when enabled), the config,
         and the Harbor connection.
