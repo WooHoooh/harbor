@@ -1,0 +1,43 @@
+# Harbor on Android: working notes for DeepAI
+
+This file is the shared knowledge for DeepAI Code running under Harbor on this
+Android device. Read it before you change anything. The helper saves it as
+`AGENTS.md` in DeepAI's global instruction files and in each DeepAI chat folder
+inside proot.
+
+## Device and moving parts
+
+- Android tablet or phone, ARM64, no root, no PC. Everything runs on the device.
+- Termux runs the helper `~/harbor-termux-bridge.mjs` (1.1.9 or newer).
+  - `run` keeps the bridge connected, starts the DeepAI server, syncs DeepAI
+    state and chats to Harbor, and runs Freebuff tasks in tmux.
+  - Config: `~/.config/harbor-termux-bridge.json`.
+- The Harbor app (APK 1.0.4) runs Harbor's Node server in the app at
+  `http://127.0.0.1:5573`. Harbor data is in the app's private storage.
+  - Harbor has a PIN login. Windows-only features stay off on Android.
+  - Harbor Settings -> Termux bridge shows helper status, DeepAI sign-in and the
+    last Freebuff task. It updates only when you open it or tap Refresh.
+- DeepAI Code 0.3.61 is the official Linux ARM64 app inside proot Ubuntu
+  (proot-distro). It runs as a headless server:
+  - `http://127.0.0.1:3773`, started with `ELECTRON_RUN_AS_NODE=1` and
+    `T3CODE_HOME=/root/.deepai-code`.
+  - App files: `/opt/DeepAI Code/` inside proot.
+  - Your data: `/root/.deepai-code/` inside proot.
+- DeepAI chat folders are `/root/HarborChats/deepai/<chat>` inside proot. From
+  Termux they are under
+  `$PREFIX/var/lib/proot-distro/containers/ubuntu/rootfs/root/HarborChats/deepai/`
+  (older proot-distro: `.../installed-rootfs/ubuntu/...`).
+- Freebuff CLI runs in Termux, not in proot, through the helper. On Termux it
+  needs the helper's local DNS fix proxy at `127.0.0.1:18735`.
+
+## Rules that must not break
+
+- The bridge is loopback only and token gated. Never open it to the network.
+- Never lower Harbor's PIN. Never print or save bridge tokens or DeepAI tokens
+  in chat, in chat folders, or in screenshots. Secrets stay in Harbor and the
+  Termux config.
+- Use the real DeepAI Code app and server only (DeepAI's terms). Do not call
+  DeepAI cloud APIs directly.
+- No PC, no root, no Windows-only features on this device.
+- Do not ask the user for secrets in chat. If a bridge token is exposed, rotate
+  it with Harbor Settings -> Termux bridge -> New token.
